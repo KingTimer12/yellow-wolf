@@ -76,14 +76,19 @@ impl Archive {
 
     /// Opens an archive, trying `extra_keys` before the built-in ones.
     pub(crate) fn open_with_keys(bytes: Vec<u8>, extra_keys: &[&[u8]]) -> Result<Archive, ArchiveError> {
-        if !bytes.starts_with(b"DX") {
-            return Err(ArchiveError::NotDxa);
-        }
+        // No magic check here: v5/v6 headers are obfuscated with the key, so they do not
+        // start with "DX"; fenriir tries the plain and the keyed reads and reports bad magic.
         // Only v8 headers carry a crypt version; older generations report 0.
         let crypt_version = detect::crypt_version(&bytes).unwrap_or(0);
         let user_key = !extra_keys.is_empty();
-        let (inner, _) =
-            detect::open_owned(bytes, extra_keys).map_err(|e| convert(e, crypt_version, user_key))?;
+        let plain_magic = bytes.starts_with(b"DX");
+        let (inner, _) = detect::open_owned(bytes, extra_keys).map_err(|e| match e {
+            // No plain magic and no key that reads the header: not an archive, or one whose
+            // key is unknown.
+            _ if !plain_magic && user_key => ArchiveError::WrongKey,
+            _ if !plain_magic => ArchiveError::NotDxa,
+            e => convert(e, crypt_version, user_key),
+        })?;
         let code_page = inner.char_code_format();
         let entries = inner
             .entries()
@@ -178,7 +183,21 @@ mod tests {
 
     #[test]
     fn not_dxa() {
-        assert!(matches!(Archive::open(b"PK\x03\x04 not dxa".to_vec(), &KeySpec::Auto), Err(ArchiveError::NotDxa)));
+        let r = Archive::open(b"PK\x03\x04 not dxa".to_vec(), &KeySpec::Auto);
+        assert!(matches!(r, Err(ArchiveError::NotDxa)), "{:?}", r.err());
+    }
+
+    #[test]
+    fn opens_obfuscated_v6_header() {
+        use fenriir::dxa::builder::Builder;
+        use fenriir::dxa::header::Generation;
+        let mut b = Builder::new(Generation::V6).key(b"oldkey");
+        b.insert(b"Game.dat", b"GAME".to_vec()).unwrap();
+        let bytes = b.finish().unwrap();
+        assert!(!bytes.starts_with(b"DX"), "v6 header should be obfuscated by the key");
+        let ar = Archive::open(bytes, &KeySpec::KeyString(b"oldkey".to_vec())).unwrap();
+        assert_eq!(ar.entries()[0].path(), "Game.dat");
+        assert_eq!(ar.read(&ar.entries()[0]).unwrap(), b"GAME");
     }
 
     #[test]
