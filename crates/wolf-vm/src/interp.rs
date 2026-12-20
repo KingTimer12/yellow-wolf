@@ -88,12 +88,11 @@ impl Frame {
 
 /// What a thread is waiting for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)] // message/choice/key waits come with the effect commands
 pub(crate) enum Wait {
     None,
     Frames(u32),
     Message,
-    Choice { indent: u8 },
+    Choice { indent: u8, cancel_as: Option<usize> },
     Key { target: u32, opts: u32 },
 }
 
@@ -264,8 +263,11 @@ impl Vm {
                 th.wait = Wait::None;
                 true
             }
-            Wait::Choice { indent } => {
-                let Some(result) = host.choice_result() else { return false };
+            Wait::Choice { indent, cancel_as } => {
+                let Some(mut result) = host.choice_result() else { return false };
+                if let (crate::host::ChoiceResult::Cancel, Some(n)) = (result, cancel_as) {
+                    result = crate::host::ChoiceResult::Picked(n);
+                }
                 th.wait = Wait::None;
                 if let Some(frame) = th.frames.last_mut() {
                     choose_branch(frame, indent, result);

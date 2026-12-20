@@ -8,7 +8,7 @@ mod text;
 mod value;
 mod vars;
 
-pub use effects::{PictureCmd, Transfer};
+pub use effects::{Anchor, PicKind, PicOp, PictureCmd, Transfer};
 pub use host::{ChoiceResult, Host, Keys};
 pub use interp::{BUDGET, MAX_DEPTH, Script, Step, Thread, Vm};
 pub use text::expand;
