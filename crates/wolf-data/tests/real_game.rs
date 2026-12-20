@@ -16,3 +16,22 @@ fn game_info_reads_title() {
     assert_eq!(info.title, "Monmusu Dice Board");
     assert!(info.utf8);
 }
+
+#[test]
+fn databases_load() {
+    for (dat, project, types, first) in [
+        ("DataBase.dat", "DataBase.project", 71, "技能"),
+        ("CDataBase.dat", "CDataBase.project", 67, "主人公ステータス"),
+        ("SysDatabase.dat", "SysDatabase.project", 28, "マップ設定"),
+    ] {
+        let (Some(dat), Some(project)) = (basic_data(dat), basic_data(project)) else { return };
+        let db = wolf_data::Database::from_bytes(&dat, &project).unwrap();
+        assert_eq!(db.types.len(), types);
+        assert_eq!(db.types[0].name, first);
+        for ty in &db.types {
+            for row in &ty.rows {
+                assert_eq!(row.values.len(), ty.fields.len(), "type {}", ty.name);
+            }
+        }
+    }
+}
