@@ -13,8 +13,9 @@ Generic player for games made with Wolf RPG Editor, written in Rust. Target: And
 | `wolf-audio` | Audio decoding and mixing |
 | `wolf-library` | Install games (folder, .zip, .7z, URL), registry, covers |
 | `wolf-plugin` | Host for WebAssembly source plugins (wasmtime, sandboxed http) |
+| `wolf-sources` | Glue between plugins and the library, shared by the CLI and the launcher |
 | `wolf-host` | Runtime window (winit + wgpu/pixels + cpal), input, virtual gamepad |
-| `wolf-launcher` | GPUI Kit launcher: install and start games |
+| `wolf-launcher` | GPUI Kit launcher: library with covers, install, browse sources, play |
 | `wolf-tool` | CLI: diagnostics, game library and sources |
 
 ## Usage
@@ -98,6 +99,23 @@ files, sockets or environment. Each call has a fuel limit and responses are capp
 The `itch` plugin lists the free games tagged `wolf-rpg-editor` on itch.io (paid games are
 skipped). Build the plugins with `plugins/build.sh` (needs `rustup target add
 wasm32-wasip2`); the built `itch.wasm` is committed in `plugins/dist`.
+
+### Launcher
+
+```sh
+cargo build -p wolf-host -p wolf-launcher
+cargo run -p wolf-launcher
+```
+
+- **Biblioteca**: installed games with their covers, newest first. A card opens a side panel
+  with **Jogar** (starts the `wolf-host` next to the launcher executable) and **Remover**.
+  **Arquivo…**, **Pasta…** and **URL…** install a `.zip`/`.7z`, a folder or a link. When the
+  `.wolf` key is not detected, a dialog asks for it and retries.
+- **Explorar**: the catalog of each source plugin, with covers (cached in
+  `<library>/cache/covers`), paginated. **Instalar** picks the Windows archive like
+  `wolf-tool install --source`; when nothing fits, it lists the files to choose from.
+
+`WOLF_LIBRARY` and `WOLF_PLUGINS` override the library folder and the plugin folder.
 
 ## Tests
 
