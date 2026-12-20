@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# `cargo run` with no `-p` starts the launcher.
+default-members = ["crates/wolf-launcher"]
 exclude = ["plugins"]
 
 [workspace.package]
