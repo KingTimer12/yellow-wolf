@@ -4,8 +4,12 @@ use crate::key::{key_conv, key_create};
 
 const MAX: u64 = u64::MAX;
 
+type DirFiles<'a> = Vec<(Vec<u8>, Vec<(Vec<u8>, &'a [u8])>)>;
+/// (name, containing dir, bytes, data offset)
+type PlainFile<'a> = (Vec<u8>, Option<Vec<u8>>, &'a [u8], u64);
+
 fn name_entry(name: &[u8]) -> Vec<u8> {
-    let pack = if name.is_empty() { 0 } else { (name.len() + 1 + 3) / 4 };
+    let pack = if name.is_empty() { 0 } else { (name.len() + 1).div_ceil(4) };
     let upper: Vec<u8> = name.iter().map(|b| b.to_ascii_uppercase()).collect();
     let parity = upper.iter().fold(0u16, |a, &b| a.wrapping_add(u16::from(b)));
     let mut v = Vec::new();
@@ -50,7 +54,7 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
         }
     };
     let mut root_files = Vec::new();
-    let mut dirs: Vec<(Vec<u8>, Vec<(Vec<u8>, &[u8])>)> = Vec::new();
+    let mut dirs: DirFiles = Vec::new();
     for (p, d) in files {
         match split(p) {
             (None, n) => root_files.push((n, *d)),
@@ -62,13 +66,13 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
     }
 
     let mut names = name_entry(b"");
-    let mut add_name = |n: &[u8], names: &mut Vec<u8>| {
+    let add_name = |n: &[u8], names: &mut Vec<u8>| {
         let a = names.len() as u64;
         names.extend(name_entry(n));
         a
     };
     let mut data = Vec::new();
-    let mut plain_files: Vec<(Vec<u8>, Option<Vec<u8>>, &[u8], u64)> = Vec::new(); // (name, dir, bytes, offset)
+    let mut plain_files: Vec<PlainFile> = Vec::new();
     let mut fp = file_head(0, 0x10, 0, 0); // root
     let mut dp = Vec::new();
     let root_count = (root_files.len() + dirs.len()) as u64;

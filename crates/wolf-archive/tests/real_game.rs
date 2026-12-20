@@ -1,6 +1,8 @@
 //! Integration tests against a real game. Set `WOLF_TEST_GAME` to the game
 //! folder (the one containing `Data/`); otherwise these tests are skipped.
 
+#![allow(clippy::unwrap_used)]
+
 use std::path::PathBuf;
 
 use wolf_archive::{Archive, KeySpec};

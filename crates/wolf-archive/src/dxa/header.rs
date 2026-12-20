@@ -16,7 +16,6 @@ pub(crate) struct Header {
     pub(crate) char_code: u32,
     pub(crate) flags: u32,
     pub(crate) huffman_kb: u8,
-    pub(crate) reserve: [u8; 15],
 }
 
 fn u32_at(b: &[u8], o: usize) -> u32 {
@@ -46,8 +45,6 @@ impl Header {
     }
 
     pub(crate) fn parse(b: &[u8; HEADER_SIZE]) -> Header {
-        let mut reserve = [0u8; 15];
-        reserve.copy_from_slice(&b[49..64]);
         Header {
             head_size: u32_at(b, 4),
             data_start: u64_at(b, 8),
@@ -57,7 +54,6 @@ impl Header {
             char_code: u32_at(b, 40),
             flags: u32_at(b, 44),
             huffman_kb: b[48],
-            reserve,
         }
     }
 

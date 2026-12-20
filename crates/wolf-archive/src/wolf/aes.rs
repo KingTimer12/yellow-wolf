@@ -60,7 +60,7 @@ fn encrypt_block(state: &mut [u8; 16], rk: &[u8; 176]) {
         }
     };
     let mix = |s: &mut [u8; 16]| {
-        for c in s.chunks_exact_mut(4) {
+        for c in s.as_chunks_mut::<4>().0 {
             let t = c[0];
             let tmp = c[0] ^ c[1] ^ c[2] ^ c[3];
             c[0] ^= tmp ^ xtime(c[0] ^ c[1]);

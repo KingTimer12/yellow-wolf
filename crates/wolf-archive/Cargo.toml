@@ -8,7 +8,6 @@ license.workspace = true
 thiserror.workspace = true
 crc32fast.workspace = true
 encoding_rs.workspace = true
-sha2.workspace = true
 log.workspace = true
 
 [dev-dependencies]
