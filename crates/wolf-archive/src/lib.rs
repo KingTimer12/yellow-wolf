@@ -4,6 +4,8 @@
 mod cipher;
 mod dxa;
 mod error;
+mod extract;
+mod inner;
 mod huffman;
 mod lz;
 mod key;
@@ -12,3 +14,4 @@ mod wolf;
 
 pub use dxa::{Archive, Entry, KeySpec};
 pub use error::ArchiveError;
+pub use extract::{ExtractReport, extract_game};

@@ -17,4 +17,6 @@ pub enum ArchiveError {
     Corrupt(&'static str),
     #[error("unsafe path in archive: {0}")]
     UnsafePath(String),
+    #[error("not a Wolf RPG game folder (no Data/ or Data.wolf): {0}")]
+    NotAGame(std::path::PathBuf),
 }

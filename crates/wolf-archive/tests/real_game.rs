@@ -68,3 +68,19 @@ fn smallest_archive_reads() {
         ar.read(e).unwrap();
     }
 }
+
+#[test]
+fn extract_reference_game() {
+    let Some(g) = game_dir() else { return };
+    let out = tempfile::tempdir().unwrap();
+    let dest = out.path().join("game");
+    let report = wolf_archive::extract_game(&g, &dest, &KeySpec::Auto, &mut |_| {}).unwrap();
+    assert_eq!(report.archives(), wolf_files(&g).len());
+    assert!(report.files() > 1000, "files: {}", report.files());
+    assert_eq!(report.encrypted_inner_files(), 0);
+    let game_dat = std::fs::read(dest.join("Data/BasicData/Game.dat")).unwrap();
+    assert_eq!(&game_dat[..10], &[0x00, 0x57, 0x00, 0x00, 0x4F, 0x4C, 0x00, 0x46, 0x4D, 0x55]);
+    assert!(dest.join("Game.ini").exists());
+    assert!(dest.join("Save/System.sav").exists());
+    assert!(!dest.join("GamePro.exe").exists());
+}
