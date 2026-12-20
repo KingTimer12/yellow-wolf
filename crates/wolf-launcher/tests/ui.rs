@@ -7,7 +7,9 @@ use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, siz
 use std::fs;
 use std::path::Path;
 use wolf_launcher::{Launcher, Page};
+use wolf_plugin::File;
 use wolf_sources::Places;
+use wolf_sources::testing::FakeSource;
 
 /// Writes `library.json` with `(id, title, installed_at)` games and their folders.
 fn write_library(root: &Path, games: &[(&str, &str, u64)]) {
@@ -153,4 +155,81 @@ async fn wrong_key_asks_for_key_and_retries(cx: &mut TestAppContext) {
     })
     .expect("window");
     cx.wait_for(handle, Duration::from_secs(5), |window, _| window.try_find("game-keyed").is_some()).await;
+}
+
+fn open_with(cx: &mut TestAppContext, root: &Path, source: FakeSource) -> (AnyWindowHandle, Entity<Launcher>) {
+    cx.update(gpui_kit::init);
+    let places = Places { library: Some(root.to_path_buf()), plugins: vec![root.join("no-plugins")] };
+    let mut content = None;
+    let window = cx.open_window(size(px(1100.), px(720.)), |window, cx| {
+        let view = cx.new(|cx| Launcher::with_sources(places, vec![Box::new(source)], window, cx));
+        content = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (window.into(), content.expect("built"))
+}
+
+fn go_explore(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("nav-explore", cx);
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+async fn explore_lists_catalog_and_pages(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (handle, _) = open_with(cx, dir.path(), FakeSource::new("fake", String::new()));
+    go_explore(cx, handle);
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("catalog-g1").is_some()).await;
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(window.find("catalog-g1").label(), Some("First Game"));
+        assert!(window.try_find("catalog-g3").is_some());
+        assert_eq!(window.find("page-prev").disabled(), Some(true));
+        window.click("page-next", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("catalog-g2").is_some()).await;
+    cx.update_window(handle, |_, window, _| assert!(window.try_find("catalog-g1").is_none())).expect("window");
+}
+
+#[gpui_kit::test]
+async fn explore_install_picks_windows_file(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let source = FakeSource::new("fake", wolf_sources::testing::serve_game_zip());
+    let (handle, _) = open_with(cx, dir.path(), source);
+    go_explore(cx, handle);
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("catalog-install-g1").is_some()).await;
+    cx.update_window(handle, |_, window, cx| window.click("catalog-install-g1", cx)).expect("window");
+    let installed = dir.path().join("first-game/Data/BasicData/Game.dat");
+    cx.wait_for(handle, Duration::from_secs(5), |_, _| installed.is_file()).await;
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("install-progress").is_none()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.click("nav-library", cx);
+        assert_eq!(window.find("game-first-game").label(), Some("First Game"));
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+async fn explore_asks_for_file_when_no_pick(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut source = FakeSource::new("fake", wolf_sources::testing::serve_game_zip());
+    source.files = vec![
+        File { id: "1".into(), name: "Credits.txt".into(), size: None, platforms: vec![] },
+        File { id: "2".into(), name: "manual.pdf".into(), size: None, platforms: vec![] },
+    ];
+    let (handle, _) = open_with(cx, dir.path(), source);
+    go_explore(cx, handle);
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("catalog-install-g1").is_some()).await;
+    cx.update_window(handle, |_, window, cx| window.click("catalog-install-g1", cx)).expect("window");
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("file-2").is_some()).await;
+    cx.update_window(handle, |_, window, cx| {
+        assert!(window.try_find("file-1").is_some());
+        window.click("file-1", cx);
+    })
+    .expect("window");
+    let installed = dir.path().join("first-game");
+    cx.wait_for(handle, Duration::from_secs(5), |_, _| installed.is_dir()).await;
 }

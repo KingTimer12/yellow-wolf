@@ -51,18 +51,6 @@ impl Launcher {
                             .on_click(cx.listener(|this, _, window, cx| this.ask_url(window, cx))),
                     ),
             );
-        let progress = self.installing.clone().map(|msg| {
-            h_flex()
-                .id("install-progress")
-                .gap_2()
-                .mb_4()
-                .p_3()
-                .rounded(cx.theme().radius)
-                .bg(cx.theme().muted)
-                .child(Spinner::new())
-                .child(div().text_sm().child(msg))
-                .test_support()
-        });
         let body = if let Some(err) = &self.load_error {
             div().id("library-error").text_color(cx.theme().danger).child(err.clone()).test_support().into_any_element()
         } else if self.games.is_empty() {
@@ -86,7 +74,7 @@ impl Launcher {
                 .children(self.games.iter().map(|g| card(g, cx)))
                 .into_any_element()
         };
-        v_flex().id("library-page").size_full().p_6().overflow_y_scroll().child(header).children(progress).child(body)
+        v_flex().id("library-page").size_full().p_6().overflow_y_scroll().child(header).children(self.render_progress(cx)).child(body)
     }
 }
 
@@ -122,7 +110,7 @@ pub(crate) fn origin_label(source: &str) -> String {
     source.split_once(':').map_or(source, |(kind, _)| kind).to_string()
 }
 
-fn cover_or_placeholder(cover: Option<&std::path::Path>, icon_size: f32, cx: &gpui_kit::App) -> gpui_kit::AnyElement {
+pub(crate) fn cover_or_placeholder(cover: Option<&std::path::Path>, icon_size: f32, cx: &gpui_kit::App) -> gpui_kit::AnyElement {
     match cover {
         Some(path) => img(path.to_path_buf()).size_full().object_fit(ObjectFit::Cover).into_any_element(),
         None => div()
@@ -138,6 +126,22 @@ fn cover_or_placeholder(cover: Option<&std::path::Path>, icon_size: f32, cx: &gp
 }
 
 impl Launcher {
+    /// The install progress row, while an install runs.
+    pub(crate) fn render_progress(&self, cx: &Context<Self>) -> Option<impl IntoElement + use<>> {
+        self.installing.clone().map(|msg| {
+            h_flex()
+                .id("install-progress")
+                .gap_2()
+                .mb_4()
+                .p_3()
+                .rounded(cx.theme().radius)
+                .bg(cx.theme().muted)
+                .child(Spinner::new())
+                .child(div().text_sm().child(msg))
+                .test_support()
+        })
+    }
+
     /// Side panel with the game's details, Play and Remove.
     fn open_game_panel(&mut self, g: GameCard, window: &mut Window, cx: &mut Context<Self>) {
         let this = cx.entity().downgrade();

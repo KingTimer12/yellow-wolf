@@ -1,6 +1,7 @@
 //! GPUI Kit launcher: game library, install, browse sources, start games.
 
 mod app;
+mod explore_page;
 mod install;
 mod library_page;
 mod play;
