@@ -8,6 +8,7 @@ mod huffman;
 mod lz;
 mod key;
 mod rng;
+mod wolf;
 
 pub use dxa::{Archive, Entry, KeySpec};
 pub use error::ArchiveError;

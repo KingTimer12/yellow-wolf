@@ -11,6 +11,49 @@ use crate::lz::lz_decode;
 use header::{FLAG_NO_HEAD_PRESS, FLAG_NO_KEY, HEADER_SIZE, Header};
 use tables::{RawFile, Tables, is_none};
 
+use crate::rng::XorShift32;
+use crate::wolf::aes::WolfAes;
+use crate::wolf::crypt::{WolfTable, crypt_addresses};
+use crate::wolf::{KNOWN_KEYS, is_new_crypt, is_v35};
+
+/// Undoes the whole-file Wolf v3.31+ layers (port of the `g_newCrypt` branch of
+/// UberWolf's `DXArchive::DecodeArchive`), leaving data that the Wolf stream
+/// table decrypts like a DX key would. Unlike UberWolf, small files are not skipped.
+fn new_crypt_predecode(bytes: &mut [u8], head: &mut [u8; HEADER_SIZE], cv: u16, key_string: &[u8]) -> Result<Header, ArchiveError> {
+    crypt_addresses(head, cv);
+    bytes[..HEADER_SIZE].copy_from_slice(head);
+    let header = Header::parse(head);
+    let mut pwd = [0u8; 15];
+    pwd.copy_from_slice(&head[49..64]);
+    let size = bytes.len();
+    if size >= 2 * HEADER_SIZE {
+        WolfTable::new(cv, &pwd, key_string, true, None).xor(&mut bytes[HEADER_SIZE..size - HEADER_SIZE], HEADER_SIZE as u64);
+    }
+    let mut aes = WolfAes::new(&pwd, cv, [0; 4]);
+    let body = size - HEADER_SIZE;
+    let mut body_size = 0x400usize;
+    if is_v35(cv) {
+        let mut seed = u32::from(pwd[2]) * u32::from(pwd[4]) + u32::from(pwd[12]);
+        if seed == 0 {
+            seed = 1;
+        }
+        let mut xs = XorShift32::new(seed);
+        xs.next();
+        if size >= (xs.next() % 500 + 800) as usize {
+            xs.next();
+        }
+        body_size = body;
+        if body_size >= (xs.next() % 500 + 800) as usize {
+            body_size = (xs.next() % 500 + 800) as usize;
+        }
+    }
+    aes.ctr_apply(&mut bytes[HEADER_SIZE..HEADER_SIZE + body_size.min(body)]);
+    let fnts = usize::try_from(header.name_table_start).map_err(|_| ArchiveError::WrongKey)?;
+    let tail = bytes.get_mut(fnts..).ok_or(ArchiveError::WrongKey)?;
+    aes.ctr_apply(tail);
+    Ok(header)
+}
+
 const MAX_KEY_STRING: usize = 63;
 
 /// Which key to use when opening an archive.
@@ -70,29 +113,68 @@ fn slice(bytes: &[u8], start: u64, len: u64) -> Result<&[u8], ArchiveError> {
 
 impl Archive {
     /// Opens an archive from its bytes.
-    pub fn open(bytes: Vec<u8>, key: &KeySpec) -> Result<Archive, ArchiveError> {
+    pub fn open(mut bytes: Vec<u8>, key: &KeySpec) -> Result<Archive, ArchiveError> {
         Header::check_magic(&bytes)?;
         let mut head = [0u8; HEADER_SIZE];
         head.copy_from_slice(&bytes[..HEADER_SIZE]);
+        let cv = Header::parse(&head).crypt_version();
+        if cv == 0x64 || cv == 0xC8 || cv >= 1000 {
+            return Err(ArchiveError::UnsupportedCrypt { crypt_version: cv });
+        }
+        let candidates = Self::key_candidates(cv, key)?;
+
+        if is_new_crypt(cv) {
+            let k = candidates.into_iter().next().ok_or(ArchiveError::UnsupportedCrypt { crypt_version: cv })?;
+            let header = new_crypt_predecode(&mut bytes, &mut head, cv, &k)?;
+            let mut pwd = [0u8; 15];
+            pwd.copy_from_slice(&head[49..64]);
+            let cipher = Cipher::Wolf(Box::new(WolfTable::new(cv, &pwd, &k, false, None)));
+            return match Self::read_tables(&bytes, &header, &cipher, &k) {
+                Ok(entries) => Ok(Archive { bytes, header, cipher, entries }),
+                Err(ArchiveError::Corrupt(_)) => Err(ArchiveError::WrongKey),
+                Err(e) => Err(e),
+            };
+        }
+
         let header = Header::parse(&head);
-        let candidates: Vec<Vec<u8>> = match key {
-            KeySpec::KeyString(k) => vec![k.clone()],
-            KeySpec::Auto => vec![DEFAULT_KEY_STRING.to_vec()],
-        };
-        let mut last = ArchiveError::WrongKey;
+        if header.flags & FLAG_NO_KEY != 0 {
+            let entries = Self::read_tables(&bytes, &header, &Cipher::None, &[])?;
+            return Ok(Archive { bytes, header, cipher: Cipher::None, entries });
+        }
         for k in candidates {
-            let k = &k[..k.len().min(MAX_KEY_STRING)];
-            let cipher = if header.flags & FLAG_NO_KEY != 0 { Cipher::None } else { Cipher::dx(k) };
-            match Self::read_tables(&bytes, &header, &cipher, k) {
+            let cipher = Cipher::dx(&k);
+            match Self::read_tables(&bytes, &header, &cipher, &k) {
                 Ok(entries) => return Ok(Archive { bytes, header, cipher, entries }),
-                Err(ArchiveError::Corrupt(_)) => last = ArchiveError::WrongKey,
-                Err(e) => last = e,
-            }
-            if header.flags & FLAG_NO_KEY != 0 {
-                return Err(ArchiveError::Corrupt("tables"));
+                Err(ArchiveError::Corrupt(_)) => {}
+                Err(e) => return Err(e),
             }
         }
-        Err(last)
+        Err(ArchiveError::WrongKey)
+    }
+
+    /// Key strings to try, truncated to the DxLib maximum.
+    fn key_candidates(cv: u16, key: &KeySpec) -> Result<Vec<Vec<u8>>, ArchiveError> {
+        let list: Vec<Vec<u8>> = match key {
+            KeySpec::KeyString(k) => vec![k.clone()],
+            KeySpec::Auto if cv == 0 => KNOWN_KEYS
+                .iter()
+                .filter(|k| k.crypt_version == 0)
+                .map(|k| k.key_string.to_vec())
+                .chain([DEFAULT_KEY_STRING.to_vec()])
+                .collect(),
+            KeySpec::Auto => {
+                let v: Vec<Vec<u8>> =
+                    KNOWN_KEYS.iter().filter(|k| k.crypt_version == cv).map(|k| k.key_string.to_vec()).collect();
+                if v.is_empty() {
+                    return Err(ArchiveError::UnsupportedCrypt { crypt_version: cv });
+                }
+                v
+            }
+        };
+        Ok(list.into_iter().map(|mut k| {
+            k.truncate(MAX_KEY_STRING);
+            k
+        }).collect())
     }
 
     fn read_tables(bytes: &[u8], header: &Header, cipher: &Cipher, key_string: &[u8]) -> Result<Vec<Entry>, ArchiveError> {
@@ -267,6 +349,25 @@ mod tests {
             Archive::open(b"PK\x03\x04".to_vec(), &KeySpec::Auto),
             Err(ArchiveError::NotDxa)
         ));
+    }
+
+    #[test]
+    fn pro_and_chacha_crypt_unsupported() {
+        for cv in [1000u32, 1010, 0x64, 0xC8] {
+            let mut a = build_archive(&[("x.txt", b"secret")], 0x3, None);
+            a[44..48].copy_from_slice(&(0x3 | (cv << 16)).to_le_bytes());
+            assert!(matches!(
+                Archive::open(a, &KeySpec::Auto),
+                Err(ArchiveError::UnsupportedCrypt { crypt_version }) if u32::from(crypt_version) == cv
+            ));
+        }
+    }
+
+    #[test]
+    fn unknown_crypt_version_without_key_unsupported() {
+        let mut a = build_archive(&[("x.txt", b"secret")], 0x2, Some(b"mykey123"));
+        a[44..48].copy_from_slice(&(0x2u32 | (0x200 << 16)).to_le_bytes());
+        assert!(matches!(Archive::open(a, &KeySpec::Auto), Err(ArchiveError::UnsupportedCrypt { .. })));
     }
 
     #[test]

@@ -1,11 +1,13 @@
 //! Stream ciphers applied to archive bytes.
 
 use crate::key::{key_conv, key_create};
+use crate::wolf::crypt::WolfTable;
 
 /// How archive bytes are encrypted.
 pub(crate) enum Cipher {
     None,
     Dx { global: [u8; 7] },
+    Wolf(Box<WolfTable>),
 }
 
 impl Cipher {
@@ -18,6 +20,7 @@ impl Cipher {
         match self {
             Cipher::None => {}
             Cipher::Dx { global } => key_conv(data, pos, file_key.unwrap_or(global)),
+            Cipher::Wolf(table) => table.xor(data, pos),
         }
     }
 
