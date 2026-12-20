@@ -1,8 +1,73 @@
 //! Game window: runs a Wolf RPG game with winit + pixels, with an on-screen gamepad.
 
-#[allow(dead_code)] // wired into the window loop next
+mod app;
 mod keymap;
-#[allow(dead_code)] // wired into the window loop next
 mod overlay;
 
-fn main() {}
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use winit::event_loop::EventLoop;
+use wolf_data::{Project, StartPos};
+use wolf_runtime::{Files, Runtime, RuntimeOptions};
+
+#[derive(Parser)]
+#[command(name = "wolf-host", about = "Play an extracted Wolf RPG Editor game")]
+struct Args {
+    /// Folder of an extracted game (contains Data/).
+    game: PathBuf,
+    /// Start on this map id instead of the game's initial position.
+    #[arg(long)]
+    map: Option<u32>,
+    /// Start tile, as X,Y.
+    #[arg(long, value_parser = parse_pos)]
+    at: Option<(u32, u32)>,
+    /// Hero chip under Data/ (e.g. CharaChip/hero.png), when the game sets none.
+    #[arg(long)]
+    hero: Option<String>,
+    /// Hide the on-screen gamepad.
+    #[arg(long)]
+    no_touch_overlay: bool,
+}
+
+fn parse_pos(s: &str) -> Result<(u32, u32), String> {
+    let (x, y) = s.split_once(',').ok_or("expected X,Y")?;
+    let num = |v: &str| v.trim().parse::<u32>().map_err(|e| format!("{v:?}: {e}"));
+    Ok((num(x)?, num(y)?))
+}
+
+fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    let args = Args::parse();
+    let fs = wolf_vfs::GameFs::open(&args.game).with_context(|| format!("opening {}", args.game.display()))?;
+    let project = Project::load(|path| Files::read(&fs, path)).context("loading project data")?;
+    let initial = project.start().unwrap_or(StartPos { map: 0, x: 0, y: 0 });
+    let (x, y) = args.at.unwrap_or(if args.map.is_some() { (0, 0) } else { (initial.x, initial.y) });
+    let opts = RuntimeOptions {
+        start: StartPos { map: args.map.unwrap_or(initial.map), x, y },
+        hero: args.hero.or_else(|| Some(project.info.hero_graphic.clone()).filter(|h| !h.is_empty())),
+        screen: project.info.screen,
+    };
+    tracing::info!(title = %project.info.title, ?opts, "starting");
+    let runtime = Runtime::new(Box::new(fs), &project, &opts).context("starting game")?;
+    let overlay = overlay::Overlay::new(runtime.screen(), !args.no_touch_overlay);
+    let mut app = app::App::new(project.info.title.clone(), runtime, overlay)?;
+    EventLoop::new()?.run_app(&mut app)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_pos;
+
+    #[test]
+    fn parses_positions() {
+        assert_eq!(parse_pos("3,4"), Ok((3, 4)));
+        assert_eq!(parse_pos(" 3 , 4 "), Ok((3, 4)));
+        assert!(parse_pos("3").is_err());
+        assert!(parse_pos("a,4").is_err());
+    }
+}
