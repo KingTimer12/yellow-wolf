@@ -4,12 +4,14 @@
 mod effects;
 mod host;
 mod interp;
+mod sound;
 mod text;
 mod value;
 mod vars;
 
 pub use effects::{Anchor, PicKind, PicOp, PictureCmd, Transfer};
 pub use host::{ChoiceResult, Host, Keys};
+pub use sound::{Channel, Play, SoundCmd};
 pub use interp::{BUDGET, MAX_DEPTH, Script, Step, Thread, Vm, compare};
 pub use text::expand;
 pub use value::{DbKind, Ref};

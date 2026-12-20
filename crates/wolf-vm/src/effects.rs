@@ -126,9 +126,18 @@ impl Vm {
             }
             124 => {
                 let header = arg(1);
-                if (header >> 12) & 0x0F == 4 {
-                    let num = self.vars.num(&ctx, arg(2));
-                    let value = host.picture_info(num, arg(3));
+                let value = match (header >> 12) & 0x0F {
+                    3 => Some(self.sound_info(arg(2), &ctx, host)),
+                    4 => {
+                        let num = self.vars.num(&ctx, arg(2));
+                        Some(host.picture_info(num, arg(3)))
+                    }
+                    kind => {
+                        self.vars.log_once(format!("setvar+-{kind}"), || format!("set variable+: kind {kind} not supported"));
+                        None
+                    }
+                };
+                if let Some(value) = value {
                     let current = self.vars.num(&ctx, arg(0));
                     let value = match (header >> 8) & 0x0F {
                         1 => current.wrapping_add(value),
@@ -136,11 +145,9 @@ impl Vm {
                         _ => value,
                     };
                     self.vars.set_num(&ctx, arg(0), value);
-                } else {
-                    let kind = (header >> 12) & 0x0F;
-                    self.vars.log_once(format!("setvar+-{kind}"), || format!("set variable+: kind {kind} not supported"));
                 }
             }
+            140 => self.sound_command(cmd, &ctx, host),
             130 => {
                 let target = arg(0) as i32;
                 let t = match target {

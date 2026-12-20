@@ -3,6 +3,7 @@
 use bitflags::bitflags;
 
 use crate::effects::{PictureCmd, Transfer};
+use crate::sound::{Channel, SoundCmd};
 
 bitflags! {
     /// Keys as events see them.
@@ -50,5 +51,10 @@ pub trait Host {
         None
     }
     fn transfer(&mut self, _t: Transfer) {}
+    fn sound(&mut self, _cmd: SoundCmd) {}
+    /// Playback position of the BGM or BGS, in milliseconds.
+    fn sound_position(&self, _channel: Channel) -> i32 {
+        0
+    }
     fn quit(&mut self) {}
 }

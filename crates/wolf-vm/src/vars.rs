@@ -109,7 +109,8 @@ impl Vars {
         Self {
             vars: HashMap::new(),
             strs: HashMap::new(),
-            sys_vars: HashMap::new(),
+            // Volume corrections (BGM, BGS, SE) start at 100%.
+            sys_vars: HashMap::from([(100, 100), (101, 100), (102, 100)]),
             sys_strs: HashMap::new(),
             map_self: HashMap::new(),
             ce_self: HashMap::new(),

@@ -152,6 +152,8 @@ pub struct Vm {
     running: HashMap<u32, Thread>,
     /// Threads started by "reserve" calls.
     background: Vec<Thread>,
+    /// Sound list rows playing on BGM and BGS; -1 when none (or a file plays).
+    pub(crate) playing: [i32; 2],
 }
 
 impl Vm {
@@ -173,7 +175,7 @@ impl Vm {
                 (c.id, (Arc::new(c), script))
             })
             .collect();
-        Self { vars, commons, by_name, running: HashMap::new(), background: Vec::new() }
+        Self { vars, commons, by_name, running: HashMap::new(), background: Vec::new(), playing: [-1, -1] }
     }
 
     /// A thread running common event `id` with no arguments.
