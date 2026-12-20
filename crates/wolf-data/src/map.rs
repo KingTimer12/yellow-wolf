@@ -11,8 +11,8 @@ pub struct Map {
     pub tileset_id: u32,
     pub width: u32,
     pub height: u32,
-    /// One entry per tile layer, each `width * height` tile ids in file order
-    /// (the x/y order is settled by the renderer in Plan 3).
+    /// One entry per tile layer, each `width * height` tile ids in file order:
+    /// column by column, so tile `(x, y)` is at `x * height + y`.
     pub layers: Vec<Vec<u32>>,
     pub events: Vec<MapEvent>,
 }

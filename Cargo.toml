@@ -16,6 +16,10 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tempfile = "3"
 fenriir = "1.0.0"
+bitflags = "2"
+tiny-skia = "0.11"
+image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg"] }
+wolf-runtime = { path = "crates/wolf-runtime" }
 wolf-data = { path = "crates/wolf-data" }
 wolf-archive = { path = "crates/wolf-archive" }
 wolf-vfs = { path = "crates/wolf-vfs" }

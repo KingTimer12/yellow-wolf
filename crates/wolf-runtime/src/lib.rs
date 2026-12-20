@@ -2,9 +2,15 @@
 //! the host feeds [`Buttons`] in and presents the frames this crate draws.
 
 mod charachip;
+mod files;
+mod images;
 mod input;
 mod tile;
+mod tilemap;
 
 pub use charachip::CharSheet;
+pub use files::{Files, normalize};
+pub use images::Images;
 pub use input::{Buttons, Dir};
 pub use tile::Tile;
+pub use tilemap::TileMap;
