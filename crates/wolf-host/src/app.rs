@@ -14,6 +14,7 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
 use wolf_runtime::{Buttons, Runtime};
 
+use crate::audio::Audio;
 use crate::keymap::buttons_for;
 use crate::overlay::Overlay;
 
@@ -31,6 +32,7 @@ struct Gfx {
 pub struct App {
     title: String,
     runtime: Runtime,
+    audio: Audio,
     overlay: Overlay,
     game: Pixmap,
     canvas: Pixmap,
@@ -44,7 +46,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(title: String, runtime: Runtime, overlay: Overlay) -> anyhow::Result<App> {
+    pub fn new(title: String, runtime: Runtime, overlay: Overlay, audio: Audio) -> anyhow::Result<App> {
         let (gw, gh) = runtime.screen();
         let (cw, ch) = overlay.canvas_size();
         let game = Pixmap::new(gw, gh).ok_or_else(|| anyhow::anyhow!("bad game size {gw}x{gh}"))?;
@@ -52,6 +54,7 @@ impl App {
         Ok(App {
             title,
             runtime,
+            audio,
             overlay,
             game,
             canvas,
@@ -105,6 +108,7 @@ impl App {
             self.runtime.update(buttons);
             self.pending -= TICK;
         }
+        self.audio.play(&mut self.runtime);
         self.runtime.render(&mut self.game);
         let (gx, gy) = self.overlay.game_origin();
         self.canvas.draw_pixmap(gx as i32, gy as i32, self.game.as_ref(), &PixmapPaint::default(), Transform::identity(), None);

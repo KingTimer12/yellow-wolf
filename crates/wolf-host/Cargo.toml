@@ -12,6 +12,7 @@ tiny-skia.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 winit.workspace = true
+wolf-audio.workspace = true
 wolf-data.workspace = true
 wolf-runtime.workspace = true
 wolf-vfs.workspace = true

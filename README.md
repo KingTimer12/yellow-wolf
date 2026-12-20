@@ -39,8 +39,18 @@ conditions, loops, labels, waits, common event calls with arguments and return
 values, auto/parallel/confirm/touch triggers, pictures (file, text and window;
 show, move, erase), key input, messages, choices, transfers and end game. Text is
 drawn with the game font (looked up in the game folder, then in the system fonts).
-Commands not implemented yet (sound, saves, menus...) are skipped; each one is
+Commands not implemented yet (saves, menus...) are skipped; each one is
 logged once at debug level: `RUST_LOG=info,wolf_vm=debug`.
+
+### Audio
+
+`wolf-audio` plays BGM, BGS and SE with [kira](https://crates.io/crates/kira)
+(symphonia decodes OGG, MP3 and WAV; cpal drives the output, Android included).
+Sounds come from the sound command (by system-DB list row, variable or file name),
+the map settings table, and the choice window (system variables 17–19). The volume
+correction variables 100–102 apply. MIDI is not supported: such files are logged and
+skipped. Without an output device the game runs silent; `--mute` turns sound off.
+In a `--snapshot` run sounds are only logged: `RUST_LOG=info,wolf_host=debug`.
 
 Keys: arrows move, Z/Enter/Space confirm, X/Esc cancel, C menu, Shift. The on-screen
 gamepad works with mouse or touch; `--no-touch-overlay` hides it. Logs go through

@@ -1,6 +1,7 @@
 //! Game window: runs a Wolf RPG game with winit + pixels, with an on-screen gamepad.
 
 mod app;
+mod audio;
 mod keymap;
 mod overlay;
 
@@ -38,6 +39,9 @@ struct Args {
     /// Press confirm for one tick at this tick of a snapshot run (repeatable).
     #[arg(long)]
     press: Vec<u32>,
+    /// Play no sound.
+    #[arg(long)]
+    mute: bool,
 }
 
 fn parse_pos(s: &str) -> Result<(u32, u32), String> {
@@ -67,17 +71,24 @@ fn main() -> Result<()> {
     if let Some(path) = &args.snapshot {
         return snapshot(&mut runtime, args.ticks, &args.press, path);
     }
+    let sound_fs = wolf_vfs::GameFs::open(&args.game).with_context(|| format!("opening {}", args.game.display()))?;
+    let audio = audio::Audio::new(Box::new(sound_fs), args.mute);
     let overlay = overlay::Overlay::new(runtime.screen(), !args.no_touch_overlay);
-    let mut app = app::App::new(project.info.title.clone(), runtime, overlay)?;
+    let mut app = app::App::new(project.info.title.clone(), runtime, overlay, audio)?;
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
 
 /// Runs `ticks` ticks headless, pressing confirm at the `press` ticks, and saves the frame.
 fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[u32], path: &std::path::Path) -> Result<()> {
+    let mut sounds = 0;
     for tick in 0..ticks {
         let buttons = if press.contains(&tick) { Buttons::CONFIRM } else { Buttons::empty() };
         runtime.update(buttons);
+        for cmd in runtime.drain_sounds() {
+            tracing::debug!(tick, ?cmd, "sound");
+            sounds += 1;
+        }
         if runtime.quit_requested() {
             tracing::info!(tick, "game asked to quit");
             break;
@@ -87,7 +98,7 @@ fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[u32], path: &std::path::
     let mut frame = tiny_skia::Pixmap::new(w, h).context("screen size")?;
     runtime.render(&mut frame);
     frame.save_png(path).with_context(|| format!("writing {}", path.display()))?;
-    tracing::info!(path = %path.display(), pictures = runtime.pictures().len(), "snapshot saved");
+    tracing::info!(path = %path.display(), pictures = runtime.pictures().len(), sounds, "snapshot saved");
     Ok(())
 }
 

@@ -3324,6 +3324,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "winit",
+ "wolf-audio",
  "wolf-data",
  "wolf-runtime",
  "wolf-vfs",
