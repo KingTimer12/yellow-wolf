@@ -59,7 +59,6 @@ impl Player {
         self.dir
     }
 
-    #[cfg(test)]
     pub fn moving(&self) -> bool {
         self.remaining > 0
     }

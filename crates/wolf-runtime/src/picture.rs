@@ -88,6 +88,15 @@ impl Pictures {
         }
     }
 
+    /// Number of pictures shown.
+    pub fn len(&self) -> usize {
+        self.pics.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pics.is_empty()
+    }
+
     /// Advances every running fade, move and erase by one frame.
     pub fn update(&mut self) {
         let mut gone = Vec::new();

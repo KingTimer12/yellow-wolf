@@ -10,7 +10,7 @@ mod vars;
 
 pub use effects::{Anchor, PicKind, PicOp, PictureCmd, Transfer};
 pub use host::{ChoiceResult, Host, Keys};
-pub use interp::{BUDGET, MAX_DEPTH, Script, Step, Thread, Vm};
+pub use interp::{BUDGET, MAX_DEPTH, Script, Step, Thread, Vm, compare};
 pub use text::expand;
 pub use value::{DbKind, Ref};
 pub use vars::{Ctx, Dbs, SelfBank, Vars};

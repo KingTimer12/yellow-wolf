@@ -3,9 +3,11 @@
 
 mod camera;
 mod charachip;
+mod events;
 mod files;
 mod images;
 mod input;
+mod message;
 mod picture;
 mod player;
 mod runtime;
