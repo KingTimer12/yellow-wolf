@@ -112,13 +112,11 @@ impl Vm {
                     self.vars.log_once("key-modes".into(), || "input key: keyboard / pad modes not supported".into());
                     self.vars.set_num(&ctx, target, 0);
                 } else if opts & 0x80 != 0 {
-                    match key_code(host.keys_pressed(), opts) {
-                        Some(code) => self.vars.set_num(&ctx, target, code),
-                        None => {
-                            th.wait = Wait::Key { target, opts };
-                            return Flow::Yield;
-                        }
-                    }
+                    // Answered by a press on a later tick: this tick's press may
+                    // already have answered another wait (a menu loops back to its
+                    // own wait within the tick).
+                    th.wait = Wait::Key { target, opts };
+                    return Flow::Yield;
                 } else {
                     let code = key_code(host.keys(), opts).unwrap_or(0);
                     self.vars.set_num(&ctx, target, code);
@@ -313,6 +311,22 @@ mod tests {
         host.pressed = Keys::CONFIRM;
         assert_eq!(vm.run(&mut th, &mut host), Step::Done);
         assert_eq!(vm.vars.num(&CTX, 2_000_000), 10);
+    }
+
+    #[test]
+    fn one_press_satisfies_one_key_wait() {
+        let mut vm = vm(vec![]);
+        let mut host = Rec::default();
+        let wait = |var: u32| c(123, &[var, 0xF1], 0);
+        let mut th = Thread::new(vec![wait(2_000_000), wait(2_000_001)].into(), CTX);
+        host.pressed = Keys::CONFIRM;
+        assert_eq!(vm.run(&mut th, &mut host), Step::Waiting);
+        assert_eq!(vm.run(&mut th, &mut host), Step::Waiting);
+        assert_eq!(vm.vars.num(&CTX, 2_000_000), 10);
+        assert_eq!(vm.vars.num(&CTX, 2_000_001), 0, "the same press answered the second wait");
+        host.pressed = Keys::CANCEL;
+        assert_eq!(vm.run(&mut th, &mut host), Step::Done);
+        assert_eq!(vm.vars.num(&CTX, 2_000_001), 11);
     }
 
     #[test]
