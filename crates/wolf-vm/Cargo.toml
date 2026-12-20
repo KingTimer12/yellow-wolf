@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+fastrand.workspace = true
+tracing.workspace = true
+wolf-data.workspace = true
 
 [lints]
 workspace = true

@@ -2955,6 +2955,11 @@ dependencies = [
 [[package]]
 name = "wolf-vm"
 version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "tracing",
+ "wolf-data",
+]
 
 [[package]]
 name = "x11-dl"
