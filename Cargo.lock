@@ -2971,6 +2971,7 @@ dependencies = [
  "tracing",
  "wolf-data",
  "wolf-vfs",
+ "wolf-vm",
 ]
 
 [[package]]
