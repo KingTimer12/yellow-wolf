@@ -70,6 +70,15 @@ fn http_scheme_is_refused() {
 }
 
 #[test]
+fn host_header_override_is_refused() {
+    let (mut s, t) = load();
+    let err = s.catalog(4).expect_err("refused");
+    let PluginError::Plugin(msg) = err else { panic!("{err:?}") };
+    assert!(msg.contains("header host"), "{msg}");
+    assert!(t.seen.lock().expect("lock").is_empty());
+}
+
+#[test]
 fn runaway_plugin_is_stopped() {
     let (mut s, _) = load();
     assert!(matches!(s.catalog(2), Err(PluginError::Trap(_))));

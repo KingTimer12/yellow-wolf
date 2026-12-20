@@ -22,7 +22,12 @@ impl Guest for TestSrc {
                     n = std::hint::black_box(n.wrapping_add(1));
                 }
             }
-            _ => get("http://allowed.test/")?,
+            3 => get("http://allowed.test/")?,
+            _ => {
+                let headers = vec![("Host".to_string(), "evil.test".to_string())];
+                let resp = fetch(&Request { method: "GET".into(), url: "https://allowed.test/".into(), headers, body: None })?;
+                String::from_utf8_lossy(&resp.body).into_owned()
+            }
         };
         Ok(vec![Game {
             id: "1".into(),

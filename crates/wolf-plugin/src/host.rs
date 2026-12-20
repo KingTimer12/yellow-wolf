@@ -6,6 +6,9 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 const FUEL_PER_CALL: u64 = 1_000_000_000;
 
+/// Headers a plugin may not set: they would change where or how the request goes.
+const FORBIDDEN_HEADERS: [&str; 6] = ["host", "connection", "content-length", "transfer-encoding", "upgrade", "proxy-authorization"];
+
 mod bindings {
     wasmtime::component::bindgen!({ path: "../../plugins/wit", world: "source" });
 }
@@ -75,6 +78,9 @@ impl http::Host for State {
         let host = uri.host().unwrap_or_default();
         if !host_allowed(&self.manifest.allowed_hosts, host) {
             return Err(format!("host {host} not allowed for plugin {}", self.manifest.id));
+        }
+        if let Some((name, _)) = req.headers.iter().find(|(k, _)| FORBIDDEN_HEADERS.iter().any(|f| k.eq_ignore_ascii_case(f))) {
+            return Err(format!("header {} not allowed for plugins", name.to_ascii_lowercase()));
         }
         tracing::debug!(plugin = %self.manifest.id, method = %req.method, url = %req.url, "plugin fetch");
         let resp = self.transport.send(HttpRequest { method: req.method, url: req.url, headers: req.headers, body: req.body })?;
