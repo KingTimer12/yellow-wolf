@@ -43,3 +43,24 @@ fn common_events_load() {
     assert_eq!(events.len(), 684);
     assert_eq!(events.iter().map(|e| e.commands.len()).sum::<usize>(), 84_605);
 }
+
+#[test]
+fn all_maps_load() {
+    let Some(root) = std::env::var_os("WOLF_TEST_GAME") else { return };
+    let dir = PathBuf::from(root).join("Data").join("MapData");
+    let mut count = 0;
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("mps")) {
+            continue;
+        }
+        let map = wolf_data::Map::from_bytes(&std::fs::read(&path).unwrap())
+            .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        assert!(!map.layers.is_empty(), "{}", path.display());
+        for layer in &map.layers {
+            assert_eq!(layer.len(), (map.width * map.height) as usize);
+        }
+        count += 1;
+    }
+    assert_eq!(count, 31);
+}
