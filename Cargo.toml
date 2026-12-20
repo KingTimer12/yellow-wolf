@@ -18,6 +18,8 @@ tempfile = "3"
 fenriir = "1.0.0"
 bitflags = "2"
 tiny-skia = "0.11"
+winit = "0.30"
+pixels = "0.17"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg"] }
 wolf-runtime = { path = "crates/wolf-runtime" }
 wolf-data = { path = "crates/wolf-data" }

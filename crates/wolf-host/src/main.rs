@@ -1,5 +1,8 @@
-//! Game runtime host: winit + pixels + cpal window, input, virtual gamepad overlay.
+//! Game window: runs a Wolf RPG game with winit + pixels, with an on-screen gamepad.
 
-fn main() {
-    println!("wolf-host: not implemented yet");
-}
+#[allow(dead_code)] // wired into the window loop next
+mod keymap;
+#[allow(dead_code)] // wired into the window loop next
+mod overlay;
+
+fn main() {}
