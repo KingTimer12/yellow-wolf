@@ -47,6 +47,8 @@ struct Registry {
 pub struct Library {
     root: PathBuf,
     registry: Registry,
+    /// Allows `http://` cover URLs (tests only; covers are `https` only otherwise).
+    pub(crate) insecure_covers: bool,
 }
 
 /// `<data dir>/yellow-wolf/games`.
@@ -82,7 +84,7 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Registry::default(),
             Err(e) => return Err(e.into()),
         };
-        Ok(Self { root: root.to_path_buf(), registry })
+        Ok(Self { root: root.to_path_buf(), registry, insecure_covers: false })
     }
 
     pub fn root(&self) -> &Path {
@@ -165,10 +167,6 @@ impl Library {
         Ok(game)
     }
 
-    fn fetch_cover(&self, _id: &str, _url: &str, _progress: &mut dyn FnMut(&str)) -> Option<String> {
-        None
-    }
-
     /// Deletes the game's folder and its registry entry.
     pub fn remove(&mut self, id: &str) -> Result<(), LibraryError> {
         let pos = self.registry.games.iter().position(|g| g.id == id).ok_or_else(|| LibraryError::NotFound(id.into()))?;
@@ -182,6 +180,12 @@ impl Library {
             let _ = fs::remove_file(self.root.join(cover));
         }
         Ok(())
+    }
+
+    /// Absolute path of the game's stored cover image, if it has one.
+    pub fn cover_path(&self, id: &str) -> Option<PathBuf> {
+        let game = self.registry.games.iter().find(|g| g.id == id)?;
+        game.cover.as_ref().map(|c| self.root.join(c))
     }
 
     fn free_id(&self, base: &str) -> String {
