@@ -1,10 +1,16 @@
 //! Wolf RPG event interpreter: variables, common-event call stack, parallel
 //! threads and wait/yield. Emits effects through traits; no rendering.
 
+mod effects;
+mod host;
+mod interp;
 mod text;
 mod value;
 mod vars;
 
+pub use effects::{PictureCmd, Transfer};
+pub use host::{ChoiceResult, Host, Keys};
+pub use interp::{BUDGET, MAX_DEPTH, Script, Step, Thread, Vm};
 pub use text::expand;
 pub use value::{DbKind, Ref};
 pub use vars::{Ctx, Dbs, SelfBank, Vars};

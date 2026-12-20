@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+bitflags.workspace = true
 fastrand.workspace = true
 tracing.workspace = true
 wolf-data.workspace = true

@@ -2956,6 +2956,7 @@ dependencies = [
 name = "wolf-vm"
 version = "0.1.0"
 dependencies = [
+ "bitflags 2.13.2",
  "fastrand",
  "tracing",
  "wolf-data",
