@@ -21,4 +21,4 @@ pub use error::DataError;
 pub use game_info::GameInfo;
 pub use tileset::TileSet;
 pub use map::{EventPage, Map, MapEvent};
-pub use project::Project;
+pub use project::{Project, StartPos};

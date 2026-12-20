@@ -88,3 +88,16 @@ fn project_loads() {
     assert_eq!(project.sysdatabase.types.len(), 28);
     assert_eq!(project.tilesets.len(), 10);
 }
+
+#[test]
+fn project_exposes_screen_and_start() {
+    let Some(root) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let data = PathBuf::from(root).join("Data");
+    let project = wolf_data::Project::load(|path| std::fs::read(data.join(path)).ok()).unwrap();
+    assert_eq!(project.info.screen, (1280, 720));
+    assert_eq!(project.info.hero_graphic, "");
+    assert_eq!(project.start(), Some(wolf_data::StartPos { map: 17, x: 0, y: 0 }));
+    let file = project.map_file(17).unwrap();
+    assert!(file.ends_with(".mps"), "{file}");
+    assert_eq!(project.map_file(9999), None);
+}
