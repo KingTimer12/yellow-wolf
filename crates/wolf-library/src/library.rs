@@ -12,6 +12,8 @@ use wolf_archive::{ArchiveError, KeySpec, extract_game};
 const REGISTRY: &str = "library.json";
 /// Folder of cover images inside the library root; never a game id.
 pub(crate) const COVERS: &str = "covers";
+/// Folder of downloaded caches (catalog covers) inside the library root; never a game id.
+pub(crate) const CACHE: &str = "cache";
 
 /// An installed game, as stored in the registry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,7 +194,7 @@ impl Library {
 
     fn free_id(&self, base: &str) -> String {
         let taken =
-            |id: &str| id == COVERS || self.registry.games.iter().any(|g| g.id == id) || self.root.join(id).exists();
+            |id: &str| id == COVERS || id == CACHE || self.registry.games.iter().any(|g| g.id == id) || self.root.join(id).exists();
         if !taken(base) {
             return base.to_string();
         }
@@ -389,6 +391,23 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let mut lib = Library::open(root.path()).unwrap();
         assert_eq!(install(&mut lib, src.path(), origin("Covers")).unwrap().id, "covers-2");
+    }
+
+    #[test]
+    fn cache_id_is_reserved() {
+        let src = tempfile::tempdir().unwrap();
+        fake_game(src.path());
+        let root = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(root.path()).unwrap();
+        assert_eq!(install(&mut lib, src.path(), origin("Cache")).unwrap().id, "cache-2");
+    }
+
+    #[test]
+    fn needs_key_flags_key_errors() {
+        assert!(LibraryError::Archive(ArchiveError::WrongKey).needs_key());
+        assert!(LibraryError::Archive(ArchiveError::ProKey("x".into())).needs_key());
+        assert!(!LibraryError::Archive(ArchiveError::NotDxa).needs_key());
+        assert!(!LibraryError::NoGame.needs_key());
     }
 
     #[test]

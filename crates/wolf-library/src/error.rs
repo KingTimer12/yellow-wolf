@@ -21,3 +21,13 @@ pub enum LibraryError {
     #[error("download failed: {0}")]
     Http(String),
 }
+
+impl LibraryError {
+    /// True when retrying with a user-supplied archive key may help.
+    pub fn needs_key(&self) -> bool {
+        matches!(
+            self,
+            Self::Archive(ArchiveError::WrongKey | ArchiveError::ProKey(_) | ArchiveError::UnsupportedCrypt { .. })
+        )
+    }
+}

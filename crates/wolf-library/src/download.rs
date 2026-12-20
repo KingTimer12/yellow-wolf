@@ -1,10 +1,10 @@
 //! Installing from a URL and fetching cover images.
 
-use crate::library::COVERS;
+use crate::library::{CACHE, COVERS};
 use crate::{Installed, Library, LibraryError, Origin};
 use std::fs;
 use std::io::{Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use wolf_archive::KeySpec;
 
 const MIB: u64 = 1024 * 1024;
@@ -111,27 +111,53 @@ impl Library {
     }
 
     fn try_fetch_cover(&self, id: &str, url: &str, progress: &mut dyn FnMut(&str)) -> Result<String, LibraryError> {
+        progress("downloading cover");
+        let path = self.download_image(url, &self.root().join(COVERS), id)?;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok(format!("{COVERS}/{name}"))
+    }
+
+    /// The image at `url`, downloaded once into `cache/covers/` (for catalog covers).
+    pub fn cached_image(&self, url: &str) -> Result<PathBuf, LibraryError> {
+        let dir = self.root().join(CACHE).join(COVERS);
+        let stem = format!("{:016x}", fnv1a(url.as_bytes()));
+        if let Ok(entries) = fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.file_stem().is_some_and(|s| s.to_string_lossy() == stem) {
+                    return Ok(path);
+                }
+            }
+        }
+        self.download_image(url, &dir, &stem)
+    }
+
+    /// Downloads the https image at `url` to `<dir>/<stem>.<ext>`, `ext` from its content type.
+    fn download_image(&self, url: &str, dir: &Path, stem: &str) -> Result<PathBuf, LibraryError> {
         let secure = url.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"));
         if !secure && !self.insecure_covers {
-            return Err(LibraryError::Http(format!("cover must use https: {url}")));
+            return Err(LibraryError::Http(format!("image must use https: {url}")));
         }
-        progress("downloading cover");
         let mut resp = get(url, &[])?;
         let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("");
         let ext = cover_extension(content_type)
-            .ok_or_else(|| LibraryError::Http(format!("cover is not an image ({content_type:?}) at {url}")))?;
+            .ok_or_else(|| LibraryError::Http(format!("not an image ({content_type:?}) at {url}")))?;
         let bytes = resp
             .body_mut()
             .with_config()
             .limit(COVER_LIMIT)
             .read_to_vec()
             .map_err(|e| LibraryError::Http(format!("{e} for {url}")))?;
-        let rel = format!("{COVERS}/{id}.{ext}");
-        let path = self.root().join(&rel);
-        fs::create_dir_all(self.root().join(COVERS))?;
+        fs::create_dir_all(dir)?;
+        let path = dir.join(format!("{stem}.{ext}"));
         fs::write(&path, bytes)?;
-        Ok(rel)
+        Ok(path)
     }
+}
+
+/// FNV-1a 64: a stable file name for a URL across builds.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3))
 }
 
 #[test]
@@ -287,6 +313,38 @@ mod tests {
         let mut lib = Library::open(root.path()).unwrap();
         let g = install(&mut lib, &fetch(format!("{base}/g.zip")), origin(Some(format!("{base}/c.png")))).unwrap();
         assert_eq!(g.cover, None);
+    }
+
+    #[test]
+    fn cached_image_downloads_once() {
+        let (base, rx) = serve(|_| Reply { status: 200, content_type: "image/png", body: PNG.to_vec() });
+        let root = tempfile::tempdir().unwrap();
+        let lib = lib(root.path());
+        let url = format!("{base}/c.png");
+        let first = lib.cached_image(&url).unwrap();
+        let second = lib.cached_image(&url).unwrap();
+        assert_eq!(first, second);
+        assert!(first.starts_with(root.path().join("cache/covers")), "{first:?}");
+        assert_eq!(first.extension().and_then(|e| e.to_str()), Some("png"));
+        assert_eq!(fs::read(&first).unwrap(), PNG);
+        rx.recv().unwrap();
+        assert!(rx.try_recv().is_err(), "second call hit the network");
+    }
+
+    #[test]
+    fn cached_image_rejects_non_image() {
+        let base = site();
+        let root = tempfile::tempdir().unwrap();
+        let lib = lib(root.path());
+        assert!(lib.cached_image(&format!("{base}/page.png")).is_err());
+    }
+
+    #[test]
+    fn cached_image_requires_https() {
+        let base = site();
+        let root = tempfile::tempdir().unwrap();
+        let lib = Library::open(root.path()).unwrap();
+        assert!(lib.cached_image(&format!("{base}/c.png")).is_err());
     }
 
     #[test]
