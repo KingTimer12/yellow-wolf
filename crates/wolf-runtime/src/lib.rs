@@ -1,10 +1,13 @@
 //! Game state and software renderer of the player. No window, no audio device:
 //! the host feeds [`Buttons`] in and presents the frames this crate draws.
 
+mod camera;
 mod charachip;
 mod files;
 mod images;
 mod input;
+mod player;
+mod runtime;
 mod tile;
 mod tilemap;
 
@@ -12,5 +15,6 @@ pub use charachip::CharSheet;
 pub use files::{Files, normalize};
 pub use images::Images;
 pub use input::{Buttons, Dir};
+pub use runtime::{Runtime, RuntimeError, RuntimeOptions};
 pub use tile::Tile;
 pub use tilemap::TileMap;
