@@ -11,10 +11,12 @@ mod error;
 mod game_info;
 mod map;
 pub mod text;
+mod tileset;
 
 pub use command::{Command, MoveRoute, RouteStep};
 pub use common_event::CommonEvent;
 pub use database::{Database, DbField, DbRow, DbType, DbValue};
 pub use error::DataError;
 pub use game_info::GameInfo;
+pub use tileset::TileSet;
 pub use map::{EventPage, Map, MapEvent};

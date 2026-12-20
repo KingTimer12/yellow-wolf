@@ -64,3 +64,16 @@ fn all_maps_load() {
     }
     assert_eq!(count, 31);
 }
+
+#[test]
+fn tilesets_load() {
+    let Some(bytes) = basic_data("TileSetData.dat") else { return };
+    let sets = wolf_data::TileSet::list_from_bytes(&bytes).unwrap();
+    assert_eq!(sets.len(), 10);
+    assert_eq!(sets[0].name, "Maou_Castle");
+    assert_eq!(sets[0].base_image, "MapChip/maou_castle00.png");
+    assert_eq!(sets[0].autotiles.len(), 31);
+    for set in &sets {
+        assert_eq!(set.tags.len(), set.flags.len());
+    }
+}
