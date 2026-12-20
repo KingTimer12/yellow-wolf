@@ -64,8 +64,8 @@
   - `pub struct Library` with `Library::open(root: &Path) -> Result<Library, LibraryError>`.
     - Creates `root` and reads `root/library.json`. A missing file means an empty library.
   - `pub fn default_root() -> Option<PathBuf>`, which returns `dirs::data_dir()/yellow-wolf/games`.
-  - `pub struct Installed { pub id: String, pub title: String, pub source: String, pub version: Option<String>, pub installed_at: u64 }` (serde). `installed_at` is unix seconds.
-  - `pub struct Origin { pub source: String, pub version: Option<String>, pub id_hint: Option<String> }`.
+  - `pub struct Installed { pub id: String, pub title: String, pub source: String, pub version: Option<String>, #[serde(default)] pub cover: Option<String>, pub installed_at: u64 }` (serde). `installed_at` is unix seconds. `cover` is a path relative to the library root (`covers/<id>.<ext>`); Task 1 always leaves it `None`, Task 2 fills it.
+  - `pub struct Origin { pub source: String, pub version: Option<String>, pub id_hint: Option<String>, pub cover: Option<String> }` (`cover` = image URL, used by Task 2).
     - `source` is a free text such as `"local:<path>"`, `"url:<url>"` or `"itch:<game id>"`.
   - `Library::install_path(&mut self, path: &Path, origin: Origin, key: &KeySpec, progress: &mut dyn FnMut(&str)) -> Result<Installed, LibraryError>`.
     - Takes a dir, `.zip` or `.7z`.
@@ -126,6 +126,7 @@
 - Produces:
   - `pub struct Fetch { pub url: String, pub file_name: Option<String>, pub headers: Vec<(String, String)> }`
   - `Library::install_url(&mut self, fetch: &Fetch, origin: Origin, key: &KeySpec, progress: &mut dyn FnMut(&str)) -> Result<Installed, LibraryError>`
+  - `Library::cover_path(&self, id: &str) -> Option<PathBuf>`: absolute path of the stored cover, if any.
 - Rules:
   - `https` and `http` are allowed. Here the user chose the URL, or a plugin resolved it.
   - Redirects are followed (ureq default) and the given headers are sent.
@@ -134,6 +135,12 @@
   - Then `install_path` runs on that file.
   - Progress reports every 1 MiB.
   - A non-2xx status gives `Http(format!("HTTP {status} for {url}"))`.
+- Cover rules (apply to both `install_path` and `install_url`, after the game is installed and before the registry write):
+  - When `origin.cover` is `Some(url)`: GET it (only `https`; tests use a test-only flag/agent hook that allows `http://127.0.0.1`), read at most 5 MiB.
+  - `Content-Type` must be `image/png`, `image/jpeg`, `image/gif` or `image/webp`; the extension comes from it (`png`, `jpg`, `gif`, `webp`).
+  - Write to `root/covers/<id>.<ext>` and set `Installed.cover = Some("covers/<id>.<ext>")`.
+  - Any cover failure logs `tracing::warn` and leaves `cover = None`; the install still succeeds.
+  - `remove` also deletes the cover file.
 
 - [ ] **Step 1: Write the failing tests.** `tiny_http` serves on `127.0.0.1:0` from a thread.
 
@@ -141,12 +148,16 @@
 #[test] fn installs_from_url() { /* server returns the fake-game zip at /g.zip → installed, source kept as given */ }
 #[test] fn download_http_error_is_readable() { /* server 403 → Err(Http(s)) with s containing "403" and the URL; library unchanged */ }
 #[test] fn sends_given_headers() { /* server asserts header "X-Test: 1" received */ }
+#[test] fn installs_cover_from_origin() { /* origin.cover = server /c.png (image/png) → root/covers/<id>.png exists, Installed.cover == Some("covers/<id>.png"), cover_path is Some */ }
+#[test] fn cover_failure_keeps_game() { /* cover URL 404 → install Ok, cover None */ }
+#[test] fn non_image_cover_is_skipped() { /* cover served as text/html → install Ok, cover None, no file in covers/ */ }
+#[test] fn remove_deletes_cover() { /* install with cover, remove → covers/<id>.png gone */ }
 ```
 
-- [ ] **Step 2: Run** `cargo test -p wolf-library download`. Expected: FAIL (`install_url` is missing).
+- [ ] **Step 2: Run** `cargo test -p wolf-library`. Expected: FAIL (`install_url` and the cover handling are missing).
 - [ ] **Step 3: Implement.** Use `ureq::Agent` with default config and `http_status_as_error(false)`, so the status can be mapped to the error itself.
 - [ ] **Step 4: Run** the crate tests and clippy. Expected: pass.
-- [ ] **Step 5: Commit** `feat(library): install games from a URL`.
+- [ ] **Step 5: Commit** `feat(library): install games from a URL and fetch covers`.
 
 ### Task 3: WIT interface and `wolf-plugin` host
 
@@ -278,15 +289,15 @@
 - Consumes: Tasks 1–4.
 - Produces these subcommands. All take the global `--library <dir>` (default `wolf_library::default_root()`) and `--plugins <dir>` (repeatable; defaults `<data_dir>/yellow-wolf/plugins` and `<exe dir>/../../plugins/dist`, plus `plugins/dist` relative to the cwd).
   - `sources`: lists the plugins (`id  name  version`).
-  - `catalog <source> [--page N]`: prints `id  title  author  platforms`.
+  - `catalog <source> [--page N]`: prints `id  title  author  platforms  cover`.
   - `files <source> <game-id>`: prints `id  name  size  platforms`.
   - `install <path|url>`:
     - Arguments starting with `http://` or `https://` go to `install_url`, the rest to `install_path`.
-    - Takes `--key <string>`. Prints the id and title.
+    - Takes `--key <string>` and `--cover <url>` (sets `Origin.cover`). Prints the id and title.
   - `install --source <id> --game <game-id> [--file <file-id>]`:
     - Without `--file`, it picks the first file whose platforms include `windows`, else the first `.zip`/`.7z`. Otherwise it errors and lists the files.
-    - It then calls `resolve` and **immediately** `install_url`, with origin `source = "<id>:<game-id>"`.
-  - `games`: prints `id  title  source  version`.
+    - It then calls `resolve` and **immediately** `install_url`, with origin `source = "<id>:<game-id>"` and `cover` = the game's `cover` (looked up by scanning catalog pages until the id is found, max 5 pages; `--cover` overrides; not found → no cover).
+  - `games`: prints `id  title  source  version  cover`.
   - `remove <id>`.
 
 - [ ] **Step 1: Write the failing tests.**
@@ -297,6 +308,6 @@
 - [ ] **Step 4: Run the manual end-to-end check.**
   - Run `cargo run -p wolf-tool -- --library <tmp> install <mgdb zip or extracted dir>`, then `games`.
   - With network, run `catalog itch`, then `install --source itch --game https://kobato-games.itch.io/the-princess-rescues-the-heros`, then `games`. Then run `wolf-host` on the installed dir for a few seconds, or `--snapshot`.
-  - Expected: the game is installed, its title comes from Game.dat, and the host starts it.
+  - Expected: the game is installed, its title comes from Game.dat, the itch install has `covers/<id>.<ext>`, and the host starts it.
 - [ ] **Step 5: Run** the full `cargo test --workspace` (plain and both gates) and clippy. Expected: green.
 - [ ] **Step 6: Commit** `feat(tool): manage the game library and sources from the CLI`.

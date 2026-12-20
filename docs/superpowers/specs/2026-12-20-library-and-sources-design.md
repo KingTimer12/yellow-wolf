@@ -18,7 +18,9 @@ primeiro plugin é o do **itch.io** (jogos gratuitos com a tag
   detalhar um jogo, resolver o link de download de um arquivo.
 - Plugin `itch` funcional: listar os jogos gratuitos da tag, baixar e instalar
   um deles de ponta a ponta.
-- Biblioteca: listar instalados (título, origem, versão), remover.
+- Biblioteca: listar instalados (título, origem, versão, capa), remover.
+- Capa: baixar a imagem de capa do jogo quando a fonte fornece (`game.cover`)
+  ou o usuário passa `--cover <url>`; a launcher do plano 7 mostra essa capa.
 - Tudo usável e testável sem janela (CLI no `wolf-tool`); a tela GPUI vem no
   plano seguinte e só consome este núcleo.
 
@@ -110,7 +112,9 @@ catalog(page) → usuário escolhe jogo → files(id) → escolhe arquivo (Windo
 → wolf-library baixa a URL (host faz o GET, não o plugin; link do itch vale 60 s)
 → extrai zip/7z num diretório temporário → acha a raiz do jogo (pasta com
   Game.exe/Data ou Data.wolf) → descriptografa → valida Game.dat
-→ move para <biblioteca>/<id>/ → registra { id, title, source, version, installed_at }
+→ move para <biblioteca>/<id>/ → baixa a capa (se houver) para
+  <biblioteca>/covers/<id>.<ext>
+→ registra { id, title, source, version, cover, installed_at }
 ```
 
 ### Fluxo do itch (verificado em 2026-12-20)
@@ -130,6 +134,7 @@ plugin reporta "jogo pago, não suportado".
 
 ## Decisões do usuário
 
+- Baixar a capa do jogo na biblioteca (pedido em 2026-12-20).
 - Fontes como plugins WebAssembly; motor wasmtime com component model.
 - Opções 1 (fontes/repositório) e 3 (link/arquivo local); itch.io como
   primeiro plugin.
@@ -159,6 +164,14 @@ plugin reporta "jogo pago, não suportado".
 - **Limites do plugin**: fuel/epoch do wasmtime para cortar plugin travado;
   corpo de resposta máximo 16 MiB para o plugin (o arquivo do jogo não passa
   pelo plugin).
+
+- **Capa**: baixada pelo host (não pelo plugin), só `https`, até 5 MiB,
+  `Content-Type: image/*` (png, jpeg, gif, webp; extensão vem do tipo).
+  Guardada em `<biblioteca>/covers/<id>.<ext>`, fora da pasta do jogo;
+  `Installed.cover` guarda o caminho relativo. Falha da capa só gera
+  `tracing::warn` — o jogo continua instalado. `remove` apaga a capa.
+  Instalação local/URL só tem capa com `--cover <url>`; jogos Wolf não têm
+  imagem de capa padrão nos dados.
 
 ## Fica para o builder
 
