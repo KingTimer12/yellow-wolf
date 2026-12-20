@@ -51,6 +51,14 @@ pub(crate) const KNOWN_KEYS: &[KnownKey] = &[
     },
 ];
 
+/// Name of the built-in key for a non-zero crypt version, if known.
+pub fn known_key_name(crypt_version: u16) -> Option<&'static str> {
+    if crypt_version == 0 {
+        return None;
+    }
+    KNOWN_KEYS.iter().find(|k| k.crypt_version == crypt_version).map(|k| k.name)
+}
+
 /// Wolf v3.31+ archives use the Wolf stream table + AES instead of the DX key.
 pub(crate) fn is_new_crypt(cv: u16) -> bool {
     (331..1000).contains(&cv) || cv >= 1010
@@ -64,6 +72,13 @@ pub(crate) fn is_v35(cv: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_names() {
+        assert_eq!(known_key_name(0x14B), Some("Wolf RPG v3.31"));
+        assert_eq!(known_key_name(0), None);
+        assert_eq!(known_key_name(0x999), None);
+    }
 
     #[test]
     fn version_predicates() {

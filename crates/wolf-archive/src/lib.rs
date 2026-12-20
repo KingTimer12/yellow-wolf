@@ -15,3 +15,4 @@ mod wolf;
 pub use dxa::{Archive, Entry, KeySpec};
 pub use error::ArchiveError;
 pub use extract::{ExtractReport, extract_game};
+pub use wolf::known_key_name;
