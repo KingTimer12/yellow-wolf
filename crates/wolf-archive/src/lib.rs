@@ -2,6 +2,8 @@
 //! Wolf v3.x crypto) and extracts installed games to plain files.
 
 mod error;
+mod huffman;
+mod lz;
 mod key;
 mod rng;
 
