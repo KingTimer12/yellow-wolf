@@ -11,9 +11,11 @@ Generic player for games made with Wolf RPG Editor, written in Rust. Target: And
 | `wolf-vm` | Event interpreter |
 | `wolf-runtime` | Game state, frame loop, software renderer |
 | `wolf-audio` | Audio decoding and mixing |
+| `wolf-library` | Install games (folder, .zip, .7z, URL), registry, covers |
+| `wolf-plugin` | Host for WebAssembly source plugins (wasmtime, sandboxed http) |
 | `wolf-host` | Runtime window (winit + wgpu/pixels + cpal), input, virtual gamepad |
 | `wolf-launcher` | GPUI Kit launcher: install and start games |
-| `wolf-tool` | Diagnostic CLI |
+| `wolf-tool` | CLI: diagnostics, game library and sources |
 
 ## Usage
 
@@ -56,6 +58,47 @@ Keys: arrows move, Z/Enter/Space confirm, X/Esc cancel, C menu, Shift. The on-sc
 gamepad works with mouse or touch; `--no-touch-overlay` hides it. Logs go through
 `tracing`; set `RUST_LOG` (e.g. `RUST_LOG=debug`) to change the level.
 
+## Installing games
+
+`wolf-tool` keeps a game library (default: the user data folder, `yellow-wolf/games`;
+change it with `--library DIR`). Installing unpacks, decrypts and checks the game, and
+registers it in `library.json`; a failed install leaves the library unchanged.
+
+```sh
+# from a game folder, a .zip/.7z, or a URL (--key when the archive key is not detected)
+wolf-tool install path/to/game.zip
+wolf-tool install https://example.com/game.zip --cover https://example.com/cover.png
+# from a source plugin
+wolf-tool sources
+wolf-tool catalog itch --page 0
+wolf-tool files itch https://kobato-games.itch.io/the-princess-rescues-the-heros
+wolf-tool install --source itch --game https://kobato-games.itch.io/the-princess-rescues-the-heros
+wolf-tool games
+wolf-tool remove the-princess-rescues-the-heros
+wolf-host <library>/the-princess-rescues-the-heros
+```
+
+`.rar` and other archive types are refused. Executables in a game are never copied or run.
+A cover (https, png/jpeg/gif/webp, up to 5 MiB) is saved in `covers/<id>.<ext>` when the
+source lists one or `--cover` is given; a cover that fails to download only logs a warning.
+
+### Source plugins
+
+A source is a WebAssembly component (`wasm32-wasip2`) implementing the `source` world of
+[`plugins/wit/source.wit`](plugins/wit/source.wit): `catalog`, `files` and `resolve`. Next
+to `<id>.wasm` sits a manifest `<id>.toml` with `id`, `name`, `version` and
+`allowed_hosts`. Plugins are looked up in the user data folder (`yellow-wolf/plugins`) and
+in `plugins/dist`, or in the folders given with `--plugins`.
+
+The sandbox: the only way out of a plugin is the `http` import, which allows `https` only,
+to hosts matching `allowed_hosts` (`*` wildcards), and never follows redirects. WASI has no
+files, sockets or environment. Each call has a fuel limit and responses are capped at
+16 MiB. The plugin only finds the download link; the app downloads the game itself.
+
+The `itch` plugin lists the free games tagged `wolf-rpg-editor` on itch.io (paid games are
+skipped). Build the plugins with `plugins/build.sh` (needs `rustup target add
+wasm32-wasip2`); the built `itch.wasm` is committed in `plugins/dist`.
+
 ## Tests
 
 `cargo test --workspace`. Tests against a real game run only when their variable is set;
@@ -63,4 +106,8 @@ otherwise they are skipped:
 
 - `WOLF_TEST_GAME`: the original game folder (with `Data/*.wolf`).
 - `WOLF_TEST_EXTRACTED`: the same game after `wolf-tool extract` (loose `Data/`).
+- `WOLF_TEST_NETWORK=1`: live itch.io check of the built `itch` plugin.
+
+The plugin host tests build `plugins/testsrc` for `wasm32-wasip2`; the itch parsing
+tests run with `cargo test --manifest-path plugins/Cargo.toml`.
 No game content is part of this repository.

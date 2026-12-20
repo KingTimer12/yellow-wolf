@@ -1,4 +1,4 @@
-//! Diagnostic CLI: extract, list and inspect Wolf RPG games.
+//! CLI: extract, list and inspect Wolf RPG games; manage the game library and sources.
 
 use std::path::{Path, PathBuf};
 
@@ -6,9 +6,17 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use wolf_archive::{Archive, KeySpec, extract_game, known_key_name};
 
+mod library_cmd;
+
 #[derive(Parser)]
 #[command(name = "wolf-tool", about = "Inspect and extract Wolf RPG Editor games")]
 struct Cli {
+    /// Game library folder (default: the user data folder's yellow-wolf/games).
+    #[arg(long, global = true)]
+    library: Option<PathBuf>,
+    /// Folder with source plugins (`<id>.toml` + `<id>.wasm`); repeatable.
+    #[arg(long, global = true)]
+    plugins: Vec<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -50,6 +58,41 @@ enum Command {
         #[arg(long)]
         map: Option<u32>,
     },
+    /// List the source plugins found.
+    Sources,
+    /// List the games a source offers.
+    Catalog {
+        source: String,
+        #[arg(long, default_value_t = 0)]
+        page: u32,
+    },
+    /// List the downloadable files of a source's game.
+    Files { source: String, game: String },
+    /// Install a game from a folder, .zip, .7z or URL, or from a source with --source and --game.
+    Install {
+        /// Folder, archive or http(s) URL.
+        #[arg(required_unless_present = "source", conflicts_with = "source")]
+        target: Option<String>,
+        /// Source plugin id.
+        #[arg(long, requires = "game")]
+        source: Option<String>,
+        /// Game id within the source (for itch, the game page URL).
+        #[arg(long, requires = "source")]
+        game: Option<String>,
+        /// File id within the game (default: the Windows .zip/.7z).
+        #[arg(long, requires = "source")]
+        file: Option<String>,
+        /// Archive key string, when it cannot be detected.
+        #[arg(long)]
+        key: Option<String>,
+        /// Cover image URL (https).
+        #[arg(long)]
+        cover: Option<String>,
+    },
+    /// List the installed games.
+    Games,
+    /// Remove an installed game.
+    Remove { id: String },
 }
 
 fn render_map(game_dir: &Path, id: u32, out: &Path) -> Result<()> {
@@ -144,7 +187,9 @@ fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
         .init();
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let places = library_cmd::Places { library: cli.library, plugins: cli.plugins };
+    match cli.command {
         Command::Extract { game_dir, dest, key } => {
             let report = extract_game(&game_dir, &dest, &key_spec(key), &mut |name| eprintln!("extracting {name}"))
                 .with_context(|| format!("extracting {}", game_dir.display()))?;
@@ -192,6 +237,16 @@ fn main() -> Result<()> {
         }
         Command::Render { game_dir, map, out } => render_map(&game_dir, map, &out)?,
         Command::Events { game_dir, common, map } => dump_events(&game_dir, common, map)?,
+        Command::Sources => library_cmd::sources(&places),
+        Command::Catalog { source, page } => library_cmd::catalog(&places, &source, page)?,
+        Command::Files { source, game } => library_cmd::files(&places, &source, &game)?,
+        Command::Install { target, source, game, file, key, cover } => match (target, source, game) {
+            (Some(target), _, _) => library_cmd::install_target(&places, &target, &key_spec(key), cover)?,
+            (None, Some(source), Some(game)) => library_cmd::install_source(&places, &source, &game, file, &key_spec(key), cover)?,
+            _ => anyhow::bail!("give a path or URL, or --source and --game"),
+        },
+        Command::Games => library_cmd::games(&places)?,
+        Command::Remove { id } => library_cmd::remove(&places, &id)?,
     }
     Ok(())
 }

@@ -5224,10 +5224,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "dirs",
  "tempfile",
  "tracing-subscriber",
  "wolf-archive",
  "wolf-data",
+ "wolf-library",
+ "wolf-plugin",
  "wolf-runtime",
  "wolf-vfs",
 ]
