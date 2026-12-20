@@ -5,6 +5,19 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+gpui-kit = "1.0.0"
+wolf-archive.workspace = true
+wolf-library.workspace = true
+wolf-plugin.workspace = true
+wolf-sources.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+async-channel = "2"
+
+[dev-dependencies]
+gpui-kit = { version = "1.0.0", features = ["test-support"] }
+wolf-sources = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
 
 [lints]
 workspace = true
