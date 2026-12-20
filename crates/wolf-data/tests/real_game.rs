@@ -35,3 +35,11 @@ fn databases_load() {
         }
     }
 }
+
+#[test]
+fn common_events_load() {
+    let Some(bytes) = basic_data("CommonEvent.dat") else { return };
+    let events = wolf_data::CommonEvent::list_from_bytes(&bytes).unwrap();
+    assert_eq!(events.len(), 684);
+    assert_eq!(events.iter().map(|e| e.commands.len()).sum::<usize>(), 84_605);
+}

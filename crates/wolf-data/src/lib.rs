@@ -4,11 +4,15 @@
 //! Decryption, decompression and the binary formats come from the `fenriir` crate;
 //! this crate converts its borrowed views into plain types. No file I/O: callers pass bytes.
 
+mod command;
+mod common_event;
 mod database;
 mod error;
 mod game_info;
 pub mod text;
 
+pub use command::{Command, MoveRoute, RouteStep};
+pub use common_event::CommonEvent;
 pub use database::{Database, DbField, DbRow, DbType, DbValue};
 pub use error::DataError;
 pub use game_info::GameInfo;
