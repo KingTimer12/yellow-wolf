@@ -26,7 +26,21 @@ cargo run --release -p wolf-host -- path/to/extracted
 cargo run --release -p wolf-host -- path/to/extracted --map 10 --at 10,10 --hero CharaChip/c_01.png
 # draw a whole map to a PNG
 cargo run -p wolf-tool -- render path/to/extracted --map 10 --out map.png
+# list the commands of a common event or of a map's events
+cargo run -p wolf-tool -- events path/to/extracted --common 551
+# run 15 s without a window, pressing confirm at 10 s, and save the frame
+cargo run --release -p wolf-host -- path/to/extracted --snapshot shot.png --ticks 900 --press 600
 ```
+
+### Events
+
+Map and common events run in `wolf-vm`: variables, strings, the three databases,
+conditions, loops, labels, waits, common event calls with arguments and return
+values, auto/parallel/confirm/touch triggers, pictures (file, text and window;
+show, move, erase), key input, messages, choices, transfers and end game. Text is
+drawn with the game font (looked up in the game folder, then in the system fonts).
+Commands not implemented yet (sound, saves, menus...) are skipped; each one is
+logged once at debug level: `RUST_LOG=info,wolf_vm=debug`.
 
 Keys: arrows move, Z/Enter/Space confirm, X/Esc cancel, C menu, Shift. The on-screen
 gamepad works with mouse or touch; `--no-touch-overlay` hides it. Logs go through

@@ -173,6 +173,10 @@ impl ApplicationHandler for App {
                     tracing::error!("render failed: {e:#}");
                     event_loop.exit();
                 }
+                if self.runtime.quit_requested() {
+                    tracing::info!("game asked to quit");
+                    event_loop.exit();
+                }
             }
             _ => {}
         }

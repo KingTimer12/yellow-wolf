@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use winit::event_loop::EventLoop;
 use wolf_data::{Project, StartPos};
-use wolf_runtime::{Files, Runtime, RuntimeOptions};
+use wolf_runtime::{Buttons, Files, Fonts, Runtime, RuntimeOptions};
 
 #[derive(Parser)]
 #[command(name = "wolf-host", about = "Play an extracted Wolf RPG Editor game")]
@@ -29,6 +29,15 @@ struct Args {
     /// Hide the on-screen gamepad.
     #[arg(long)]
     no_touch_overlay: bool,
+    /// Run without a window for `--ticks` ticks and save the last frame to this PNG.
+    #[arg(long)]
+    snapshot: Option<PathBuf>,
+    /// Ticks (1/60 s) to run before a snapshot.
+    #[arg(long, default_value_t = 600)]
+    ticks: u32,
+    /// Press confirm for one tick at this tick of a snapshot run (repeatable).
+    #[arg(long)]
+    press: Vec<u32>,
 }
 
 fn parse_pos(s: &str) -> Result<(u32, u32), String> {
@@ -52,10 +61,33 @@ fn main() -> Result<()> {
         screen: project.info.screen,
     };
     tracing::info!(title = %project.info.title, ?opts, "starting");
-    let runtime = Runtime::new(Box::new(fs), &project, &opts).context("starting game")?;
+    let mut runtime = Runtime::new(Box::new(fs), &project, &opts).context("starting game")?;
+    let font_dirs = [args.game.as_path(), &args.game.join("Data")];
+    runtime.set_fonts(Fonts::load(&font_dirs.each_ref().map(|p| p.as_ref()), &project.info.font));
+    if let Some(path) = &args.snapshot {
+        return snapshot(&mut runtime, args.ticks, &args.press, path);
+    }
     let overlay = overlay::Overlay::new(runtime.screen(), !args.no_touch_overlay);
     let mut app = app::App::new(project.info.title.clone(), runtime, overlay)?;
     EventLoop::new()?.run_app(&mut app)?;
+    Ok(())
+}
+
+/// Runs `ticks` ticks headless, pressing confirm at the `press` ticks, and saves the frame.
+fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[u32], path: &std::path::Path) -> Result<()> {
+    for tick in 0..ticks {
+        let buttons = if press.contains(&tick) { Buttons::CONFIRM } else { Buttons::empty() };
+        runtime.update(buttons);
+        if runtime.quit_requested() {
+            tracing::info!(tick, "game asked to quit");
+            break;
+        }
+    }
+    let (w, h) = runtime.screen();
+    let mut frame = tiny_skia::Pixmap::new(w, h).context("screen size")?;
+    runtime.render(&mut frame);
+    frame.save_png(path).with_context(|| format!("writing {}", path.display()))?;
+    tracing::info!(path = %path.display(), pictures = runtime.pictures().len(), "snapshot saved");
     Ok(())
 }
 
