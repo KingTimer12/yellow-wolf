@@ -3,6 +3,8 @@
 use crate::ArchiveError;
 
 const MIN_COMPRESS: usize = 4;
+/// Upper bound for preallocation; sizes come from untrusted data.
+const MAX_PREALLOC: usize = 64 << 20;
 
 /// Decodes a DxLib LZ stream (`u32 dest_size, u32 src_size, u8 keycode, data`).
 pub(crate) fn lz_decode(src: &[u8]) -> Result<Vec<u8>, ArchiveError> {
@@ -16,7 +18,7 @@ pub(crate) fn lz_decode(src: &[u8]) -> Result<Vec<u8>, ArchiveError> {
     let data = src.get(9..src_size.max(9)).ok_or(ERR)?;
     let byte = |i: usize| data.get(i).copied().ok_or(ERR);
 
-    let mut out = Vec::with_capacity(dest_size);
+    let mut out = Vec::with_capacity(dest_size.min(MAX_PREALLOC));
     let mut i = 0;
     while i < data.len() {
         let b = data[i];
@@ -101,6 +103,12 @@ mod tests {
         // keycode 0x10, code byte 0x11 → 0x10 → len (0x10>>3)+4 = 6, dist byte 0 → 1
         let src = stream(7, 0x10, &[b'Z', 0x10, 0x11, 0x00]);
         assert_eq!(lz_decode(&src).unwrap(), b"ZZZZZZZ");
+    }
+
+    #[test]
+    fn lz_huge_declared_size_is_error_not_abort() {
+        let src = stream(u32::MAX, 0xAA, b"A");
+        assert!(lz_decode(&src).is_err());
     }
 
     #[test]

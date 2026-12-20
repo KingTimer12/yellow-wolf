@@ -4,6 +4,8 @@ use crate::ArchiveError;
 
 const ERR: ArchiveError = ArchiveError::Corrupt("huffman");
 const ROOT: usize = 510;
+/// Upper bound for preallocation; sizes come from untrusted data.
+const MAX_PREALLOC: usize = 64 << 20;
 
 /// MSB-first bit reader used for the Huffman header.
 struct HeaderBits<'a> {
@@ -74,9 +76,12 @@ pub(crate) fn huffman_decode(src: &[u8]) -> Result<Vec<u8>, ArchiveError> {
         parent[min2] = next;
     }
 
-    let mut out = Vec::with_capacity(original_size);
+    let mut out = Vec::with_capacity(original_size.min(MAX_PREALLOC));
     let mut bit = 0usize;
     while out.len() < original_size {
+        if bit / 8 >= payload.len() {
+            return Err(ERR);
+        }
         let mut node = ROOT;
         while node > 255 {
             let byte = *payload.get(bit / 8).ok_or(ERR)?;
@@ -91,6 +96,14 @@ pub(crate) fn huffman_decode(src: &[u8]) -> Result<Vec<u8>, ArchiveError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn huffman_huge_declared_size_is_error_not_abort() {
+        // 6 bits = 63 (64-bit size), then 64 one-bits: original size = u64::MAX.
+        let mut src = vec![0b1111_1111u8; 9];
+        src.extend_from_slice(&[0u8; 300]);
+        assert!(huffman_decode(&src).is_err());
+    }
 
     #[test]
     fn huffman_truncated_is_error() {
