@@ -88,9 +88,9 @@ fn lock(src: &Shared) -> std::sync::MutexGuard<'_, Box<dyn GameSource>> {
 }
 
 impl Launcher {
-    /// Loads the current catalog page if nothing is shown yet.
+    /// Loads the current catalog page if nothing is shown yet or the last load failed.
     pub(crate) fn ensure_catalog(&mut self, cx: &mut Context<Self>) {
-        if matches!(self.explore.catalog, Catalog::Idle) {
+        if matches!(self.explore.catalog, Catalog::Idle | Catalog::Failed(_)) {
             self.load_catalog(cx);
         }
     }

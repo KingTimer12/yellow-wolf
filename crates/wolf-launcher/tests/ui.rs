@@ -233,3 +233,50 @@ async fn explore_asks_for_file_when_no_pick(cx: &mut TestAppContext) {
     let installed = dir.path().join("first-game");
     cx.wait_for(handle, Duration::from_secs(5), |_, _| installed.is_dir()).await;
 }
+
+/// Fails the first catalog call, then lists one game.
+struct Flaky(u32);
+
+impl wolf_sources::GameSource for Flaky {
+    fn id(&self) -> &str {
+        "flaky"
+    }
+    fn name(&self) -> &str {
+        "Flaky"
+    }
+    fn catalog(&mut self, _page: u32) -> Result<Vec<wolf_plugin::Game>, String> {
+        self.0 += 1;
+        if self.0 == 1 {
+            return Err("network down".into());
+        }
+        FakeSource::new("x", String::new()).catalog(0)
+    }
+    fn files(&mut self, _game: &str) -> Result<Vec<File>, String> {
+        Ok(vec![])
+    }
+    fn resolve(&mut self, _game: &str, _file: &str) -> Result<wolf_plugin::Download, String> {
+        Err("no".into())
+    }
+}
+
+#[gpui_kit::test]
+async fn failed_catalog_retries_on_next_visit(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    cx.update(gpui_kit::init);
+    let places = Places { library: Some(dir.path().to_path_buf()), plugins: vec![] };
+    let mut content = None;
+    let window = cx.open_window(size(px(1100.), px(720.)), |window, cx| {
+        let view = cx.new(|cx| Launcher::with_sources(places, vec![Box::new(Flaky(0))], window, cx));
+        content = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    let handle: AnyWindowHandle = window.into();
+    go_explore(cx, handle);
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("catalog-error").is_some()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.click("nav-library", cx);
+        window.click("nav-explore", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(2), |window, _| window.try_find("catalog-g1").is_some()).await;
+}
