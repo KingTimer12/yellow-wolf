@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 bitflags.workspace = true
+fontdb.workspace = true
+fontdue.workspace = true
 image.workspace = true
 tiny-skia.workspace = true
 tracing.workspace = true

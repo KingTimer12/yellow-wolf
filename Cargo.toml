@@ -21,6 +21,8 @@ bitflags = "2"
 tiny-skia = "0.11"
 winit = "0.30"
 pixels = "0.17"
+fontdue = "0.9"
+fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg"] }
 wolf-runtime = { path = "crates/wolf-runtime" }
 wolf-data = { path = "crates/wolf-data" }

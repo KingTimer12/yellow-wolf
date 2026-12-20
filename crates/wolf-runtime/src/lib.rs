@@ -8,6 +8,7 @@ mod images;
 mod input;
 mod player;
 mod runtime;
+mod text;
 mod tile;
 mod tilemap;
 
@@ -16,5 +17,6 @@ pub use files::{Files, normalize};
 pub use images::Images;
 pub use input::{Buttons, Dir};
 pub use runtime::{Runtime, RuntimeError, RuntimeOptions};
+pub use text::{DEFAULT_SIZE, Fonts, TextStyle};
 pub use tile::Tile;
 pub use tilemap::TileMap;
