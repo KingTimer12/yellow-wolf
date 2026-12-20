@@ -83,7 +83,7 @@ fn main() -> Result<()> {
                 dest.display()
             );
             if report.encrypted_inner_files() > 0 {
-                println!("warning: {} data files use unsupported inner encryption", report.encrypted_inner_files());
+                println!("note: {} data files keep their inner encryption (decrypted when loaded)", report.encrypted_inner_files());
             }
         }
         Command::List { archive, key } => {

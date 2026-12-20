@@ -14,9 +14,11 @@ pub enum ArchiveError {
     #[error("wrong or unknown archive key")]
     WrongKey,
     #[error("corrupt archive data ({0})")]
-    Corrupt(&'static str),
+    Corrupt(String),
     #[error("unsafe path in archive: {0}")]
     UnsafePath(String),
+    #[error("could not recover the Wolf Pro archive key: {0}")]
+    ProKey(String),
     #[error("not a Wolf RPG game folder (no Data/ or Data.wolf): {0}")]
     NotAGame(std::path::PathBuf),
 }

@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 thiserror.workspace = true
-crc32fast.workspace = true
+fenriir.workspace = true
 encoding_rs.workspace = true
 log.workspace = true
 

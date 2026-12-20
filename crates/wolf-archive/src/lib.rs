@@ -1,18 +1,15 @@
-//! Reads and decrypts Wolf RPG Editor `.wolf` archives (DxLib DXArchive v8 and
-//! Wolf v3.x crypto) and extracts installed games to plain files.
+//! Reads Wolf RPG Editor `.wolf` archives and extracts installed games to plain files.
+//!
+//! Archive formats and every Wolf/Pro cipher come from the `fenriir` crate; this crate adds
+//! safe extraction (path checks, atomic `.partial` folder) and a small owned API.
 
-mod cipher;
 mod dxa;
 mod error;
 mod extract;
 mod inner;
-mod huffman;
-mod lz;
-mod key;
-mod rng;
-mod wolf;
+#[cfg(test)]
+mod test_builder;
 
-pub use dxa::{Archive, Entry, KeySpec};
+pub use dxa::{Archive, Entry, KeySpec, known_key_name};
 pub use error::ArchiveError;
 pub use extract::{ExtractReport, extract_game};
-pub use wolf::known_key_name;

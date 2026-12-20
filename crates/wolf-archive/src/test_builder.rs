@@ -1,12 +1,9 @@
-//! Test-only writer for small, uncompressed DXA v8 archives.
-
-use crate::key::{key_conv, key_create};
+//! Test-only writer for small, uncompressed, unencrypted DXA v8 archives, including
+//! hostile ones (such as `..` entries) that a real archive builder refuses to produce.
 
 const MAX: u64 = u64::MAX;
 
 type DirFiles<'a> = Vec<(Vec<u8>, Vec<(Vec<u8>, &'a [u8])>)>;
-/// (name, containing dir, bytes, data offset)
-type PlainFile<'a> = (Vec<u8>, Option<Vec<u8>>, &'a [u8], u64);
 
 fn name_entry(name: &[u8]) -> Vec<u8> {
     let pack = if name.is_empty() { 0 } else { (name.len() + 1).div_ceil(4) };
@@ -45,7 +42,7 @@ fn dir(dir_addr: u64, parent: u64, num: u64, first: u64) -> Vec<u8> {
 
 /// Builds an archive. Paths are raw bytes split on `/` with at most one
 /// directory level. `flags` must include `NO_HEAD_PRESS` (0x2).
-pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Option<&[u8]>) -> Vec<u8> {
+pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32) -> Vec<u8> {
     assert!(flags & 0x2 != 0);
     let split = |p: &[u8]| -> (Option<Vec<u8>>, Vec<u8>) {
         match p.iter().position(|&b| b == b'/') {
@@ -72,7 +69,6 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
         a
     };
     let mut data = Vec::new();
-    let mut plain_files: Vec<PlainFile> = Vec::new();
     let mut fp = file_head(0, 0x10, 0, 0); // root
     let mut dp = Vec::new();
     let root_count = (root_files.len() + dirs.len()) as u64;
@@ -81,7 +77,6 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
     let mut next_fh = 72 + 72 * root_count;
     for (n, d) in &root_files {
         let na = add_name(n, &mut names);
-        plain_files.push((n.clone(), None, d, data.len() as u64));
         fp.extend(file_head(na, 0x20, data.len() as u64, d.len() as u64));
         data.extend_from_slice(d);
     }
@@ -93,7 +88,6 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
         let mut heads = Vec::new();
         for (n, d) in children {
             let na = add_name(n, &mut names);
-            plain_files.push((n.clone(), Some(dn.clone()), d, data.len() as u64));
             heads.extend(file_head(na, 0x20, data.len() as u64, d.len() as u64));
             data.extend_from_slice(d);
         }
@@ -111,21 +105,6 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
     let dir_table = tables.len() as u64;
     tables.extend(&dp);
 
-    if let Some(k) = key {
-        let gk = key_create(k);
-        key_conv(&mut tables, 0, &gk);
-        for (n, d, bytes, off) in &plain_files {
-            let mut s = k.to_vec();
-            s.extend(n.iter().map(|b| b.to_ascii_uppercase()));
-            if let Some(d) = d {
-                s.extend(d.iter().map(|b| b.to_ascii_uppercase()));
-            }
-            let fk = key_create(&s);
-            let o = *off as usize;
-            key_conv(&mut data[o..o + bytes.len()], bytes.len() as u64, &fk);
-        }
-    }
-
     let mut out = Vec::new();
     out.extend_from_slice(b"DX");
     out.extend_from_slice(&8u16.to_le_bytes());
@@ -142,7 +121,7 @@ pub(crate) fn build_archive_raw(files: &[(&[u8], &[u8])], flags: u32, key: Optio
     out
 }
 
-pub(crate) fn build_archive(files: &[(&str, &[u8])], flags: u32, key: Option<&[u8]>) -> Vec<u8> {
+pub(crate) fn build_archive(files: &[(&str, &[u8])], flags: u32) -> Vec<u8> {
     let raw: Vec<(&[u8], &[u8])> = files.iter().map(|(p, d)| (p.as_bytes(), *d)).collect();
-    build_archive_raw(&raw, flags, key)
+    build_archive_raw(&raw, flags)
 }

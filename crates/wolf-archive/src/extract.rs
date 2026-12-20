@@ -37,7 +37,7 @@ impl ExtractReport {
         &self.crypt_versions
     }
 
-    /// Data files left encrypted (Wolf Pro inner encryption, not yet supported).
+    /// Data files whose inner encryption was kept (they are decrypted when loaded).
     pub fn encrypted_inner_files(&self) -> usize {
         self.encrypted_inner_files
     }
@@ -63,13 +63,21 @@ fn is_wolf(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("wolf"))
 }
 
-struct Extractor<'a> {
+struct Extractor {
     out: PathBuf,
-    key: &'a KeySpec,
+    /// Keys tried before the built-in ones: the user's, then a Wolf Pro key.
+    keys: Vec<Vec<u8>>,
     report: ExtractReport,
 }
 
-impl Extractor<'_> {
+/// Recovers the archive key from a Wolf Pro game's key carrier (`Data/Game.wolf`, ...).
+fn pro_key(carrier: &Path) -> Result<Vec<u8>, ArchiveError> {
+    let mut bytes = fs::read(carrier)?;
+    let key = fenriir::pro::dxarc_key(&mut bytes).map_err(|e| ArchiveError::ProKey(e.to_string()))?;
+    Ok(key.key_buffer())
+}
+
+impl Extractor {
     fn write(&mut self, rel: &Path, bytes: &[u8]) -> Result<(), ArchiveError> {
         let path = self.out.join(rel);
         if let Some(parent) = path.parent() {
@@ -84,7 +92,8 @@ impl Extractor<'_> {
     fn archive(&mut self, file: &Path, into: &Path, progress: &mut dyn FnMut(&str)) -> Result<(), ArchiveError> {
         let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         progress(&name);
-        let ar = Archive::open(fs::read(file)?, self.key)?;
+        let keys: Vec<&[u8]> = self.keys.iter().map(Vec::as_slice).collect();
+        let ar = Archive::open_with_keys(fs::read(file)?, &keys)?;
         self.report.crypt_versions.push((name, ar.crypt_version()));
         self.report.archives += 1;
         let basic_data = into.file_name().is_some_and(|n| n.eq_ignore_ascii_case("BasicData"));
@@ -174,7 +183,10 @@ pub fn extract_game(game_dir: &Path, dest: &Path, key: &KeySpec, progress: &mut 
         fs::remove_dir_all(&partial)?;
     }
     fs::create_dir_all(&partial)?;
-    let mut ex = Extractor { out: partial.clone(), key, report: ExtractReport::default() };
+    let mut ex = Extractor { out: partial.clone(), keys: Vec::new(), report: ExtractReport::default() };
+    if let KeySpec::KeyString(k) = key {
+        ex.keys.push(k.clone());
+    }
     let result = (|| {
         if let Some(single) = &single {
             ex.archive(single, Path::new("Data"), progress)?;
@@ -186,9 +198,13 @@ pub fn extract_game(game_dir: &Path, dest: &Path, key: &KeySpec, progress: &mut 
                 .filter(|p| p.is_file() && is_wolf(p))
                 .collect();
             wolves.sort();
-            for w in wolves {
+            // A Pro game hides its archive key in a carrier archive, which holds no game files.
+            if let Some(carrier) = wolves.iter().find(|p| fenriir::game::is_carrier(p)) {
+                ex.keys.push(pro_key(carrier)?);
+            }
+            for w in wolves.iter().filter(|p| !fenriir::game::is_carrier(p)) {
                 let stem = w.file_stem().map(|s| s.to_os_string()).unwrap_or_default();
-                ex.archive(&w, &Path::new("Data").join(stem), progress)?;
+                ex.archive(w, &Path::new("Data").join(stem), progress)?;
             }
         }
         ex.copy_loose(game_dir, Path::new(""))?;
@@ -210,7 +226,7 @@ pub fn extract_game(game_dir: &Path, dest: &Path, key: &KeySpec, progress: &mut 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::dxa::test_builder::{build_archive, build_archive_raw};
+    use crate::test_builder::{build_archive, build_archive_raw};
     use std::fs;
 
     fn game_with(archives: &[(&str, Vec<u8>)]) -> tempfile::TempDir {
@@ -230,7 +246,7 @@ mod tests {
 
     #[test]
     fn extracts_into_data_subdirs() {
-        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", b"GAME")], 0x3, None))]);
+        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", b"GAME")], 0x3))]);
         let out = tempfile::tempdir().unwrap();
         let dest = out.path().join("game");
         let report = run(g.path(), &dest).unwrap();
@@ -244,7 +260,7 @@ mod tests {
 
     #[test]
     fn loose_files_override_archive_entries() {
-        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", b"OLD")], 0x3, None))]);
+        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", b"OLD")], 0x3))]);
         fs::create_dir_all(g.path().join("Data/BasicData")).unwrap();
         fs::write(g.path().join("Data/BasicData/Game.dat"), b"NEW").unwrap();
         let out = tempfile::tempdir().unwrap();
@@ -254,7 +270,7 @@ mod tests {
 
     #[test]
     fn rejects_parent_dir_entry() {
-        let g = game_with(&[("Evil.wolf", build_archive(&[("../evil.txt", b"x")], 0x3, None))]);
+        let g = game_with(&[("Evil.wolf", build_archive(&[("../evil.txt", b"x")], 0x3))]);
         let out = tempfile::tempdir().unwrap();
         let dest = out.path().join("game");
         assert!(matches!(run(g.path(), &dest), Err(ArchiveError::UnsafePath(_))));
@@ -265,7 +281,7 @@ mod tests {
 
     #[test]
     fn re_extract_replaces_dest() {
-        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", b"GAME")], 0x3, None))]);
+        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", b"GAME")], 0x3))]);
         let out = tempfile::tempdir().unwrap();
         let dest = out.path().join("game");
         fs::create_dir_all(&dest).unwrap();
@@ -278,7 +294,7 @@ mod tests {
     #[test]
     fn japanese_name_roundtrips() {
         let name = encoding_rs::SHIFT_JIS.encode("画像.png").0.into_owned();
-        let g = game_with(&[("Picture.wolf", build_archive_raw(&[(&name, b"img")], 0x3, None))]);
+        let g = game_with(&[("Picture.wolf", build_archive_raw(&[(&name, b"img")], 0x3))]);
         let out = tempfile::tempdir().unwrap();
         run(g.path(), &out.path().join("g")).unwrap();
         assert_eq!(fs::read(out.path().join("g/Data/Picture/画像.png")).unwrap(), b"img");
@@ -287,10 +303,20 @@ mod tests {
     #[test]
     fn single_data_wolf_extracts_to_data() {
         let g = tempfile::tempdir().unwrap();
-        fs::write(g.path().join("Data.wolf"), build_archive(&[("BasicData/Game.dat", b"G")], 0x3, None)).unwrap();
+        fs::write(g.path().join("Data.wolf"), build_archive(&[("BasicData/Game.dat", b"G")], 0x3)).unwrap();
         let out = tempfile::tempdir().unwrap();
         run(g.path(), &out.path().join("g")).unwrap();
         assert_eq!(fs::read(out.path().join("g/Data/BasicData/Game.dat")).unwrap(), b"G");
+    }
+
+    #[test]
+    fn bad_pro_carrier_is_error() {
+        let g = game_with(&[
+            ("Game.wolf", b"not a carrier".to_vec()),
+            ("BasicData.wolf", build_archive(&[("Game.dat", b"GAME")], 0x3)),
+        ]);
+        let out = tempfile::tempdir().unwrap();
+        assert!(matches!(run(g.path(), &out.path().join("g")), Err(ArchiveError::ProKey(_))));
     }
 
     #[test]
@@ -304,7 +330,7 @@ mod tests {
     fn anti_unpack_prefix_stripped_on_extract() {
         let mut dat = crate::inner::ANTI_UNPACK_PREFIX.to_vec();
         dat.extend_from_slice(b"\0W");
-        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", &dat)], 0x3, None))]);
+        let g = game_with(&[("BasicData.wolf", build_archive(&[("Game.dat", &dat)], 0x3))]);
         let out = tempfile::tempdir().unwrap();
         run(g.path(), &out.path().join("g")).unwrap();
         assert_eq!(fs::read(out.path().join("g/Data/BasicData/Game.dat")).unwrap(), b"\0W");
