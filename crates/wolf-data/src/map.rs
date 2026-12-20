@@ -2,8 +2,9 @@ use fenriir::rpg::coder::{Decoded, FileType};
 use fenriir::rpg::map as fmap;
 
 use crate::command::{RouteStep, route_steps};
+use crate::event_meta::decode_page_conditions;
 use crate::text::decode;
-use crate::{Command, DataError};
+use crate::{Command, Condition, DataError, PageTrigger};
 
 /// A map from `MapData/*.mps`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -26,7 +27,7 @@ pub struct MapEvent {
     pub pages: Vec<EventPage>,
 }
 
-/// One page of a map event. `conditions` and `movement` stay raw until the VM needs them.
+/// One page of a map event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EventPage {
     pub graphic: String,
@@ -34,8 +35,14 @@ pub struct EventPage {
     pub frame: u8,
     pub opacity: u8,
     pub render_mode: u8,
-    pub conditions: Vec<u8>,
-    pub movement: Vec<u8>,
+    pub trigger: PageTrigger,
+    /// Enabled start conditions; all must hold for the page to be active.
+    pub conditions: Vec<Condition>,
+    pub anim_speed: u8,
+    pub move_speed: u8,
+    pub move_freq: u8,
+    pub move_type: u8,
+    /// Option bits (0x08 slip through, 0x10 above hero, ...).
     pub flags: u8,
     pub route_flags: u8,
     pub route: Vec<RouteStep>,
@@ -86,21 +93,31 @@ fn convert_event(event: &fmap::Event<'_>, utf8: bool) -> MapEvent {
         pages: event
             .pages
             .iter()
-            .map(|p| EventPage {
-                graphic: decode(&p.graphic_name, utf8),
-                direction: p.graphic_direction,
-                frame: p.graphic_frame,
-                opacity: p.graphic_opacity,
-                render_mode: p.graphic_render_mode,
-                conditions: p.conditions.to_vec(),
-                movement: p.movement.to_vec(),
-                flags: p.flags,
-                route_flags: p.route_flags,
-                route: route_steps(&p.route),
-                commands: p.commands.iter().map(|c| Command::from_fenriir(c, utf8)).collect(),
-                collision: (p.collision_width, p.collision_height),
-            })
+            .map(|p| convert_page(p, utf8))
             .collect(),
+    }
+}
+
+fn convert_page(p: &fmap::Page<'_>, utf8: bool) -> EventPage {
+    let (trigger, conditions) = decode_page_conditions(&p.conditions);
+    let movement = |i: usize| p.movement.get(i).copied().unwrap_or(0);
+    EventPage {
+        graphic: decode(&p.graphic_name, utf8),
+        direction: p.graphic_direction,
+        frame: p.graphic_frame,
+        opacity: p.graphic_opacity,
+        render_mode: p.graphic_render_mode,
+        trigger,
+        conditions,
+        anim_speed: movement(0),
+        move_speed: movement(1),
+        move_freq: movement(2),
+        move_type: movement(3),
+        flags: p.flags,
+        route_flags: p.route_flags,
+        route: route_steps(&p.route),
+        commands: p.commands.iter().map(|c| Command::from_fenriir(c, utf8)).collect(),
+        collision: (p.collision_width, p.collision_height),
     }
 }
 

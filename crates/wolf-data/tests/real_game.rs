@@ -101,3 +101,23 @@ fn project_exposes_screen_and_start() {
     assert!(file.ends_with(".mps"), "{file}");
     assert_eq!(project.map_file(9999), None);
 }
+
+#[test]
+fn title_events_carry_triggers() {
+    let Some(bytes) = basic_data("CommonEvent.dat") else { return };
+    let events = wolf_data::CommonEvent::list_from_bytes(&bytes).unwrap();
+    let title = events.iter().find(|e| e.id == 551).unwrap();
+    assert_eq!(title.name, "タイトル画面");
+    assert_eq!(title.trigger, wolf_data::CeTrigger::Call);
+
+    let root = PathBuf::from(std::env::var_os("WOLF_TEST_EXTRACTED").unwrap());
+    let read = |p: &str| std::fs::read(root.join("Data").join(p)).ok();
+    let project = wolf_data::Project::load(read).unwrap();
+    let file = project.map_file(17).unwrap();
+    let map = wolf_data::Map::from_bytes(&read(file).unwrap()).unwrap();
+    let page = &map.events[0].pages[0];
+    assert_eq!(page.trigger, wolf_data::PageTrigger::Auto);
+    assert!(page.conditions.is_empty());
+    assert_eq!(page.commands[0].code, 210);
+    assert_eq!(page.commands[0].args[0], 500_551);
+}
