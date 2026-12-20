@@ -1,0 +1,54 @@
+package wolf:source@0.1.0;
+
+/// The only way out of a plugin: the host checks scheme (https only) and the
+/// manifest's allowed hosts, and never follows redirects.
+interface http {
+    record request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+    }
+
+    record response {
+        status: u16,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    fetch: func(req: request) -> result<response, string>;
+}
+
+interface types {
+    record game {
+        id: string,
+        title: string,
+        author: string,
+        cover: option<string>,
+        page: string,
+        version: option<string>,
+        platforms: list<string>,
+    }
+
+    record file {
+        id: string,
+        name: string,
+        size: option<u64>,
+        platforms: list<string>,
+    }
+
+    record download {
+        url: string,
+        file-name: string,
+        headers: list<tuple<string, string>>,
+    }
+}
+
+world source {
+    import http;
+    use types.{game, file, download};
+
+    export catalog: func(page: u32) -> result<list<game>, string>;
+    export files: func(game-id: string) -> result<list<file>, string>;
+    export resolve: func(game-id: string, file-id: string) -> result<download, string>;
+}
