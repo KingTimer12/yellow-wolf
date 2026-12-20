@@ -1,10 +1,10 @@
-//! Tests against a real game, enabled by `WOLF_TEST_GAME=<game folder with loose Data/>`.
+//! Tests against a real game, enabled by `WOLF_TEST_EXTRACTED=<extracted game folder (loose Data/)>`.
 #![allow(clippy::unwrap_used)]
 
 use std::path::PathBuf;
 
 fn basic_data(name: &str) -> Option<Vec<u8>> {
-    let root = PathBuf::from(std::env::var_os("WOLF_TEST_GAME")?);
+    let root = PathBuf::from(std::env::var_os("WOLF_TEST_EXTRACTED")?);
     let path = root.join("Data").join("BasicData").join(name);
     Some(std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
 }
@@ -46,7 +46,7 @@ fn common_events_load() {
 
 #[test]
 fn all_maps_load() {
-    let Some(root) = std::env::var_os("WOLF_TEST_GAME") else { return };
+    let Some(root) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
     let dir = PathBuf::from(root).join("Data").join("MapData");
     let mut count = 0;
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -76,4 +76,15 @@ fn tilesets_load() {
     for set in &sets {
         assert_eq!(set.tags.len(), set.flags.len());
     }
+}
+
+#[test]
+fn project_loads() {
+    let Some(root) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let data = PathBuf::from(root).join("Data");
+    let project = wolf_data::Project::load(|path| std::fs::read(data.join(path)).ok()).unwrap();
+    assert_eq!(project.info.title, "Monmusu Dice Board");
+    assert_eq!(project.common_events.len(), 684);
+    assert_eq!(project.sysdatabase.types.len(), 28);
+    assert_eq!(project.tilesets.len(), 10);
 }

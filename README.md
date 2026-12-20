@@ -17,6 +17,9 @@ Generic player for games made with Wolf RPG Editor, written in Rust. Target: And
 
 ## Tests
 
-`cargo test --workspace`. Tests against a real game run only when `WOLF_TEST_GAME`
-points to a game folder (the one containing `Data/`); otherwise they are skipped.
+`cargo test --workspace`. Tests against a real game run only when their variable is set;
+otherwise they are skipped:
+
+- `WOLF_TEST_GAME`: the original game folder (with `Data/*.wolf`).
+- `WOLF_TEST_EXTRACTED`: the same game after `wolf-tool extract` (loose `Data/`).
 No game content is part of this repository.

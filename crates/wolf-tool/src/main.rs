@@ -29,7 +29,7 @@ enum Command {
         #[arg(long)]
         key: Option<String>,
     },
-    /// Show the archives of a game and their crypt versions.
+    /// Show a game's archives (crypt versions) and, for an extracted game, its project data.
     Info { game_dir: PathBuf },
 }
 
@@ -40,6 +40,33 @@ fn key_spec(key: Option<String>) -> KeySpec {
 fn open(path: &Path, key: &KeySpec) -> Result<Archive> {
     let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     Archive::open(bytes, key).with_context(|| format!("opening {}", path.display()))
+}
+
+fn print_project(fs: &wolf_vfs::GameFs) -> Result<()> {
+    let project = wolf_data::Project::load(|path| fs.read(&format!("Data/{path}")).ok())
+        .context("loading project data")?;
+    let maps = fs
+        .resolve("Data/MapData")
+        .and_then(|dir| std::fs::read_dir(dir).ok())
+        .map_or(0, |entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("mps")))
+                .count()
+        });
+    println!("title: {}", project.info.title);
+    println!("font: {}", project.info.font);
+    println!("text: {}", if project.info.utf8 { "UTF-8" } else { "Shift-JIS" });
+    println!(
+        "databases: {} / {} / {} types (user / changeable / system)",
+        project.database.types.len(),
+        project.cdatabase.types.len(),
+        project.sysdatabase.types.len()
+    );
+    println!("common events: {}", project.common_events.len());
+    println!("tilesets: {}", project.tilesets.len());
+    println!("maps: {maps}");
+    Ok(())
 }
 
 fn main() -> Result<()> {
@@ -84,6 +111,10 @@ fn main() -> Result<()> {
                     }
                     Err(e) => println!("{name}\tunsupported\t{e:#}"),
                 }
+            }
+            let fs = wolf_vfs::GameFs::open(&game_dir).with_context(|| format!("opening {}", game_dir.display()))?;
+            if fs.resolve("Data/BasicData/Game.dat").is_some() {
+                print_project(&fs)?;
             }
         }
     }

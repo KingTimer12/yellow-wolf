@@ -10,6 +10,7 @@ mod database;
 mod error;
 mod game_info;
 mod map;
+mod project;
 pub mod text;
 mod tileset;
 
@@ -20,3 +21,4 @@ pub use error::DataError;
 pub use game_info::GameInfo;
 pub use tileset::TileSet;
 pub use map::{EventPage, Map, MapEvent};
+pub use project::Project;

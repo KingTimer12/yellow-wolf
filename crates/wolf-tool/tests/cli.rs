@@ -33,3 +33,21 @@ fn help_lists_subcommands() {
         assert!(s.contains(cmd), "{s}");
     }
 }
+
+#[test]
+fn info_shows_extracted_project() {
+    let Some(game) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let out = tool().arg("info").arg(game).output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(s.contains("title: Monmusu Dice Board"), "{s}");
+    assert!(s.contains("common events: 684"), "{s}");
+    assert!(s.contains("maps: 31"), "{s}");
+}
+
+#[test]
+fn info_on_non_game_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = tool().arg("info").arg(dir.path()).output().unwrap();
+    assert!(!out.status.success());
+}

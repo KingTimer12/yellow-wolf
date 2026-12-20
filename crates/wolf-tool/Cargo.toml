@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 wolf-archive.workspace = true
+wolf-data.workspace = true
+wolf-vfs.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 env_logger.workspace = true
