@@ -3,7 +3,7 @@
 mod app;
 mod audio;
 mod keymap;
-mod overlay;
+mod controls;
 
 use std::path::PathBuf;
 
@@ -12,6 +12,8 @@ use clap::Parser;
 use winit::event_loop::EventLoop;
 use wolf_data::{Project, StartPos};
 use wolf_runtime::{Buttons, Files, Fonts, Runtime, RuntimeOptions};
+
+use crate::controls::{Controls, Layout};
 
 #[derive(Parser)]
 #[command(name = "wolf-host", about = "Play an extracted Wolf RPG Editor game")]
@@ -40,6 +42,9 @@ struct Args {
     /// `700-760:up`; the button defaults to confirm (repeatable).
     #[arg(long, value_parser = parse_press)]
     press: Vec<Press>,
+    /// Draw the on-screen controls over the snapshot, as the window shows them.
+    #[arg(long)]
+    snapshot_controls: bool,
     /// Play no sound.
     #[arg(long)]
     mute: bool,
@@ -91,18 +96,19 @@ fn main() -> Result<()> {
     let font_dirs = [args.game.as_path(), &args.game.join("Data")];
     runtime.set_fonts(Fonts::load(&font_dirs.each_ref().map(|p| p.as_ref()), &project.info.font));
     if let Some(path) = &args.snapshot {
-        return snapshot(&mut runtime, args.ticks, &args.press, path);
+        let controls = args.snapshot_controls.then(|| Controls::new(Layout::new(runtime.screen(), true)));
+        return snapshot(&mut runtime, args.ticks, &args.press, controls.as_ref(), path);
     }
     let sound_fs = wolf_vfs::GameFs::open(&args.game).with_context(|| format!("opening {}", args.game.display()))?;
     let audio = audio::Audio::new(Box::new(sound_fs), args.mute);
-    let overlay = overlay::Overlay::new(runtime.screen(), !args.no_touch_overlay);
-    let mut app = app::App::new(project.info.title.clone(), runtime, overlay, audio)?;
+    let controls = Controls::new(Layout::new(runtime.screen(), !args.no_touch_overlay));
+    let mut app = app::App::new(project.info.title.clone(), runtime, controls, audio)?;
     EventLoop::new()?.run_app(&mut app)?;
     Ok(())
 }
 
 /// Runs `ticks` ticks headless, holding the `press` buttons, and saves the frame.
-fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[Press], path: &std::path::Path) -> Result<()> {
+fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[Press], controls: Option<&Controls>, path: &std::path::Path) -> Result<()> {
     let mut sounds = 0;
     for tick in 0..ticks {
         let buttons = press.iter().filter(|p| (p.from..=p.to).contains(&tick)).fold(Buttons::empty(), |b, p| b | p.button);
@@ -119,6 +125,15 @@ fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[Press], path: &std::path
     let (w, h) = runtime.screen();
     let mut frame = tiny_skia::Pixmap::new(w, h).context("screen size")?;
     runtime.render(&mut frame);
+    if let Some(controls) = controls {
+        let (cw, ch) = controls.layout().canvas_size();
+        let mut canvas = tiny_skia::Pixmap::new(cw, ch).context("canvas size")?;
+        canvas.fill(tiny_skia::Color::BLACK);
+        let (gx, gy) = controls.layout().game_origin();
+        canvas.draw_pixmap(gx as i32, gy as i32, frame.as_ref(), &tiny_skia::PixmapPaint::default(), tiny_skia::Transform::identity(), None);
+        controls.draw(&mut canvas);
+        frame = canvas;
+    }
     frame.save_png(path).with_context(|| format!("writing {}", path.display()))?;
     tracing::info!(path = %path.display(), pictures = runtime.pictures().len(), sounds, "snapshot saved");
     Ok(())

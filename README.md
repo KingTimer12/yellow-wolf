@@ -14,7 +14,7 @@ Generic player for games made with Wolf RPG Editor, written in Rust. Target: And
 | `wolf-library` | Install games (folder, .zip, .7z, URL), registry, covers |
 | `wolf-plugin` | Host for WebAssembly source plugins (wasmtime, sandboxed http) |
 | `wolf-sources` | Glue between plugins and the library, shared by the CLI and the launcher |
-| `wolf-host` | Runtime window (winit + wgpu/pixels + cpal), input, virtual gamepad |
+| `wolf-host` | Runtime window (winit + wgpu/pixels + cpal), input, phone-style touch controls |
 | `wolf-launcher` | GPUI Kit launcher: library with covers, install, browse sources, play |
 | `wolf-tool` | CLI: diagnostics, game library and sources |
 
@@ -55,8 +55,20 @@ correction variables 100–102 apply. MIDI is not supported: such files are logg
 skipped. Without an output device the game runs silent; `--mute` turns sound off.
 In a `--snapshot` run sounds are only logged: `RUST_LOG=info,wolf_host=debug`.
 
-Keys: arrows move, Z/Enter/Space confirm, X/Esc cancel, C menu, Shift. The on-screen
-gamepad works with mouse or touch; `--no-touch-overlay` hides it. Logs go through
+Keys: arrows move, Z/Enter/Space confirm, X/Esc cancel, C menu, Shift.
+
+The window opens shaped like a phone held sideways (20:9), with translucent controls over
+the game:
+
+- **Joystick** (bottom left): drag it to move.
+- **A** confirm, **B** cancel, **⇧** shift (bottom right).
+- **≡** menu, **⏩** fast forward while held, **👁** hide or show the controls (top).
+
+With the controls hidden, a tap anywhere confirms. Touch is multi-touch; the mouse acts
+as one finger. `--no-touch-overlay` turns the controls off. `--snapshot-controls` draws
+them in a snapshot, and `--press TICK[-END][:BUTTON]` holds buttons during one.
+
+Logs go through
 `tracing`; set `RUST_LOG` (e.g. `RUST_LOG=debug`) to change the level.
 
 ## Installing games
