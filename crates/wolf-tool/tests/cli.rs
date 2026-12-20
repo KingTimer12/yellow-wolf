@@ -78,3 +78,30 @@ fn render_rejects_unknown_map() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("map 9999"));
 }
+
+#[test]
+fn events_on_non_game_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = tool().args(["events", "--common", "1"]).arg(dir.path()).output().unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn events_dumps_common_event() {
+    let Some(game) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let out = tool().args(["events", "--common", "551"]).arg(game).output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(s.contains("タイトル画面"), "{s}");
+    assert!(s.contains("[121] [1600010, 36000, 0, 0]"), "{s}");
+}
+
+#[test]
+fn events_dumps_map_pages() {
+    let Some(game) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let out = tool().args(["events", "--map", "17"]).arg(game).output().unwrap();
+    let s = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(s.contains("trigger Auto"), "{s}");
+    assert!(s.contains("[210] [500551, 1, 1]"), "{s}");
+}

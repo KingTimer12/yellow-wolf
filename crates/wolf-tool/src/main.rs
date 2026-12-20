@@ -40,6 +40,16 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Print the commands of a common event or of every event of a map.
+    Events {
+        game_dir: PathBuf,
+        /// Common event id.
+        #[arg(long, conflicts_with = "map", required_unless_present = "map")]
+        common: Option<u32>,
+        /// Map id (row of the system database's map table).
+        #[arg(long)]
+        map: Option<u32>,
+    },
 }
 
 fn render_map(game_dir: &Path, id: u32, out: &Path) -> Result<()> {
@@ -57,6 +67,39 @@ fn render_map(game_dir: &Path, id: u32, out: &Path) -> Result<()> {
     let img = tiles.render_all().with_context(|| format!("map {id} is empty"))?;
     img.save_png(out).with_context(|| format!("writing {}", out.display()))?;
     println!("map {id} ({file}): {}x{} tiles -> {}", map.width, map.height, out.display());
+    Ok(())
+}
+
+fn print_commands(commands: &[wolf_data::Command]) {
+    for c in commands {
+        let pad = usize::from(c.indent) * 2 + 2;
+        println!("{:pad$}[{}] {:?} {:?}", "", c.code, c.args, c.strings);
+    }
+}
+
+fn dump_events(game_dir: &Path, common: Option<u32>, map: Option<u32>) -> Result<()> {
+    use wolf_runtime::Files;
+    let fs = wolf_vfs::GameFs::open(game_dir).with_context(|| format!("opening {}", game_dir.display()))?;
+    let project = wolf_data::Project::load(|path| Files::read(&fs, path)).context("loading project data")?;
+    if let Some(id) = common {
+        let ce = project.common_events.iter().find(|e| e.id == id).with_context(|| format!("no common event {id}"))?;
+        let c = ce.condition;
+        println!("common event {} {:?}: trigger {:?} (var {} op {} value {}), args {}+{}, returns {:?}",
+            ce.id, ce.name, ce.trigger, c.var, c.op, c.value, ce.num_args, ce.str_args, ce.return_var);
+        print_commands(&ce.commands);
+    }
+    if let Some(id) = map {
+        let file = project.map_file(id).with_context(|| format!("map {id} is not set"))?;
+        let bytes = Files::read(&fs, file).with_context(|| format!("map {id}: {file} not found"))?;
+        let map = wolf_data::Map::from_bytes(&bytes).with_context(|| format!("map {id}: parsing {file}"))?;
+        for ev in &map.events {
+            println!("event {} {:?} at {},{}", ev.id, ev.name, ev.x, ev.y);
+            for (i, page) in ev.pages.iter().enumerate() {
+                println!(" page {i}: trigger {:?} graphic {:?} conditions {:?}", page.trigger, page.graphic, page.conditions);
+                print_commands(&page.commands);
+            }
+        }
+    }
     Ok(())
 }
 
@@ -148,6 +191,7 @@ fn main() -> Result<()> {
             }
         }
         Command::Render { game_dir, map, out } => render_map(&game_dir, map, &out)?,
+        Command::Events { game_dir, common, map } => dump_events(&game_dir, common, map)?,
     }
     Ok(())
 }
