@@ -26,6 +26,14 @@ fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] 
 kira = { version = "0.12", default-features = false, features = ["cpal", "mp3", "ogg", "vorbis", "wav", "pcm", "adpcm"] }
 hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs", "deflate64", "lzma"] }
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["util", "compress", "bzip2"] }
+dirs = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "3"
+tiny_http = "0.12"
+wolf-library = { path = "crates/wolf-library" }
 wolf-runtime = { path = "crates/wolf-runtime" }
 wolf-data = { path = "crates/wolf-data" }
 wolf-archive = { path = "crates/wolf-archive" }
