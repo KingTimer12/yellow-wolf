@@ -188,7 +188,7 @@ fn main() -> Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()))
         .init();
     let cli = Cli::parse();
-    let places = library_cmd::Places { library: cli.library, plugins: cli.plugins };
+    let places = wolf_sources::Places { library: cli.library, plugins: cli.plugins };
     match cli.command {
         Command::Extract { game_dir, dest, key } => {
             let report = extract_game(&game_dir, &dest, &key_spec(key), &mut |name| eprintln!("extracting {name}"))

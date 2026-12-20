@@ -14,7 +14,7 @@ clap.workspace = true
 tracing-subscriber.workspace = true
 wolf-library.workspace = true
 wolf-plugin.workspace = true
-dirs.workspace = true
+wolf-sources.workspace = true
 
 [lints]
 workspace = true

@@ -40,6 +40,7 @@ toml = "1"
 wildmatch = "2"
 wolf-plugin = { path = "crates/wolf-plugin" }
 wolf-library = { path = "crates/wolf-library" }
+wolf-sources = { path = "crates/wolf-sources" }
 wolf-runtime = { path = "crates/wolf-runtime" }
 wolf-data = { path = "crates/wolf-data" }
 wolf-archive = { path = "crates/wolf-archive" }

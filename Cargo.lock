@@ -5219,12 +5219,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "wolf-sources"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tiny_http",
+ "wolf-archive",
+ "wolf-library",
+ "wolf-plugin",
+ "wolf-sources",
+ "zip",
+]
+
+[[package]]
 name = "wolf-tool"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "dirs",
  "tempfile",
  "tracing-subscriber",
  "wolf-archive",
@@ -5232,6 +5246,7 @@ dependencies = [
  "wolf-library",
  "wolf-plugin",
  "wolf-runtime",
+ "wolf-sources",
  "wolf-vfs",
 ]
 
