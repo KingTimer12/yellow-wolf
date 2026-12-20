@@ -1,8 +1,10 @@
 //! GPUI Kit launcher: game library, install, browse sources, start games.
 
 mod app;
+mod install;
 mod library_page;
 mod play;
 
 pub use app::{Launcher, Page};
+pub use install::{Target, run_install};
 pub use play::{host_path, play};

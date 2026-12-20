@@ -100,3 +100,57 @@ async fn remove_asks_then_removes(cx: &mut TestAppContext) {
     })
     .expect("window");
 }
+
+#[gpui_kit::test]
+async fn url_install_adds_card(cx: &mut TestAppContext) {
+    let url = wolf_sources::testing::serve_game_zip();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (handle, _) = open(cx, dir.path());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("install-url", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(1), |window, _| window.try_find("url-input").is_some()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.click("url-input", cx);
+        window.input(&url, cx);
+        window.click("url-ok", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(5), |window, _| window.try_find("game-game").is_some()).await;
+    assert!(dir.path().join("game/Data/BasicData/Game.dat").is_file());
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.try_find("install-progress").is_none());
+        assert_ne!(window.find("install-url").disabled(), Some(true));
+    })
+    .expect("window");
+}
+
+#[gpui_kit::test]
+async fn wrong_key_asks_for_key_and_retries(cx: &mut TestAppContext) {
+    use fenriir::dxa::builder::Builder;
+    use fenriir::dxa::header::Generation;
+    let src = tempfile::tempdir().expect("tempdir");
+    let game = src.path().join("Keyed");
+    fs::create_dir_all(&game).expect("dir");
+    let mut b = Builder::new(Generation::V8).key(b"MyOwnKey");
+    b.insert(b"BasicData/Game.dat", b"secret".to_vec()).expect("insert");
+    fs::write(game.join("Data.wolf"), b.finish().expect("archive")).expect("write");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (handle, view) = open(cx, dir.path());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |this, cx| this.install_target(wolf_launcher::Target::Path(game.clone()), window, cx));
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(5), |window, _| window.try_find("key-input").is_some()).await;
+    assert!(!dir.path().join("keyed").exists());
+    cx.update_window(handle, |_, window, cx| {
+        window.click("key-input", cx);
+        window.input("MyOwnKey", cx);
+        window.click("key-ok", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(5), |window, _| window.try_find("game-keyed").is_some()).await;
+}

@@ -32,12 +32,13 @@ pub struct Launcher {
     pub(crate) games: Vec<GameCard>,
     pub(crate) load_error: Option<SharedString>,
     pub(crate) host: Option<PathBuf>,
+    pub(crate) installing: crate::install::Progress,
     page: Page,
 }
 
 impl Launcher {
     pub fn new(places: Places, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
-        let mut this = Self { root: places.library_root().ok(), games: Vec::new(), load_error: None, host: crate::play::sibling_host(), page: Page::Library };
+        let mut this = Self { root: places.library_root().ok(), games: Vec::new(), load_error: None, host: crate::play::sibling_host(), installing: None, page: Page::Library };
         this.reload();
         this
     }

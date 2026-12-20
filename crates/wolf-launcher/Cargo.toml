@@ -18,6 +18,7 @@ async-channel = "2"
 gpui-kit = { version = "1.0.0", features = ["test-support"] }
 wolf-sources = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
+fenriir.workspace = true
 
 [lints]
 workspace = true

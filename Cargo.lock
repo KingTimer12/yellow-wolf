@@ -11106,6 +11106,7 @@ name = "wolf-launcher"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "fenriir",
  "gpui-kit",
  "tempfile",
  "tracing",

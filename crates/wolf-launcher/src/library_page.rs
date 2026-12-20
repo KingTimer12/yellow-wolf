@@ -4,6 +4,8 @@ use crate::app::{GameCard, Launcher};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::notification::Notification;
+use gpui_kit::component::spinner::Spinner;
+use gpui_kit::component::Disableable as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, v_flex};
 use gpui_kit::{
@@ -16,10 +18,51 @@ const COVER_H: f32 = 144.;
 
 impl Launcher {
     pub(crate) fn render_library(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.is_installing();
         let header = h_flex()
             .justify_between()
             .pb_4()
-            .child(div().text_xl().font_semibold().child("Biblioteca"));
+            .child(div().text_xl().font_semibold().child("Biblioteca"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Button::new("install-file")
+                            .outline()
+                            .icon(IconName::FileArchive)
+                            .label("Arquivo…")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.pick_and_install(false, window, cx))),
+                    )
+                    .child(
+                        Button::new("install-folder")
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .label("Pasta…")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.pick_and_install(true, window, cx))),
+                    )
+                    .child(
+                        Button::new("install-url")
+                            .primary()
+                            .icon(IconName::Link)
+                            .label("URL…")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, window, cx| this.ask_url(window, cx))),
+                    ),
+            );
+        let progress = self.installing.clone().map(|msg| {
+            h_flex()
+                .id("install-progress")
+                .gap_2()
+                .mb_4()
+                .p_3()
+                .rounded(cx.theme().radius)
+                .bg(cx.theme().muted)
+                .child(Spinner::new())
+                .child(div().text_sm().child(msg))
+                .test_support()
+        });
         let body = if let Some(err) = &self.load_error {
             div().id("library-error").text_color(cx.theme().danger).child(err.clone()).test_support().into_any_element()
         } else if self.games.is_empty() {
@@ -43,7 +86,7 @@ impl Launcher {
                 .children(self.games.iter().map(|g| card(g, cx)))
                 .into_any_element()
         };
-        v_flex().id("library-page").size_full().p_6().overflow_y_scroll().child(header).child(body)
+        v_flex().id("library-page").size_full().p_6().overflow_y_scroll().child(header).children(progress).child(body)
     }
 }
 
