@@ -36,9 +36,10 @@ struct Args {
     /// Ticks (1/60 s) to run before a snapshot.
     #[arg(long, default_value_t = 600)]
     ticks: u32,
-    /// Press confirm for one tick at this tick of a snapshot run (repeatable).
-    #[arg(long)]
-    press: Vec<u32>,
+    /// Hold a button during a snapshot run: `TICK[-END][:BUTTON]`, e.g. `600`,
+    /// `700-760:up`; the button defaults to confirm (repeatable).
+    #[arg(long, value_parser = parse_press)]
+    press: Vec<Press>,
     /// Play no sound.
     #[arg(long)]
     mute: bool,
@@ -48,6 +49,27 @@ fn parse_pos(s: &str) -> Result<(u32, u32), String> {
     let (x, y) = s.split_once(',').ok_or("expected X,Y")?;
     let num = |v: &str| v.trim().parse::<u32>().map_err(|e| format!("{v:?}: {e}"));
     Ok((num(x)?, num(y)?))
+}
+
+/// A button held from tick `from` to `to`, inclusive.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Press {
+    from: u32,
+    to: u32,
+    button: Buttons,
+}
+
+fn parse_press(s: &str) -> Result<Press, String> {
+    let (ticks, button) = match s.split_once(':') {
+        Some((t, b)) => (t, Buttons::from_name(&b.trim().to_ascii_uppercase()).ok_or_else(|| format!("unknown button {b:?}"))?),
+        None => (s, Buttons::CONFIRM),
+    };
+    let num = |v: &str| v.trim().parse::<u32>().map_err(|e| format!("{v:?}: {e}"));
+    let (from, to) = match ticks.split_once('-') {
+        Some((a, b)) => (num(a)?, num(b)?),
+        None => (num(ticks)?, num(ticks)?),
+    };
+    Ok(Press { from, to, button })
 }
 
 fn main() -> Result<()> {
@@ -79,11 +101,11 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// Runs `ticks` ticks headless, pressing confirm at the `press` ticks, and saves the frame.
-fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[u32], path: &std::path::Path) -> Result<()> {
+/// Runs `ticks` ticks headless, holding the `press` buttons, and saves the frame.
+fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[Press], path: &std::path::Path) -> Result<()> {
     let mut sounds = 0;
     for tick in 0..ticks {
-        let buttons = if press.contains(&tick) { Buttons::CONFIRM } else { Buttons::empty() };
+        let buttons = press.iter().filter(|p| (p.from..=p.to).contains(&tick)).fold(Buttons::empty(), |b, p| b | p.button);
         runtime.update(buttons);
         for cmd in runtime.drain_sounds() {
             tracing::debug!(tick, ?cmd, "sound");
@@ -104,7 +126,15 @@ fn snapshot(runtime: &mut Runtime, ticks: u32, press: &[u32], path: &std::path::
 
 #[cfg(test)]
 mod tests {
-    use super::parse_pos;
+    use super::{Press, parse_pos, parse_press};
+    use wolf_runtime::Buttons;
+
+    #[test]
+    fn parses_presses() {
+        assert_eq!(parse_press("600"), Ok(Press { from: 600, to: 600, button: Buttons::CONFIRM }));
+        assert_eq!(parse_press("700-760:up"), Ok(Press { from: 700, to: 760, button: Buttons::UP }));
+        assert!(parse_press("7:jump").is_err());
+    }
 
     #[test]
     fn parses_positions() {
