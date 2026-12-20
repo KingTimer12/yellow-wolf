@@ -8,6 +8,25 @@ use crate::text::{Fonts, TextStyle};
 
 const PAD: f32 = 12.0;
 
+/// A sound the windows make, played from the SE list rows system variables 17..=19 name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UiSound {
+    Confirm,
+    Cursor,
+    Cancel,
+}
+
+impl UiSound {
+    /// The system variable holding the SE list row.
+    pub(crate) fn system_var(self) -> u32 {
+        match self {
+            UiSound::Confirm => 17,
+            UiSound::Cursor => 18,
+            UiSound::Cancel => 19,
+        }
+    }
+}
+
 struct Choices {
     items: Vec<Option<Pixmap>>,
     cursor: usize,
@@ -21,6 +40,7 @@ pub(crate) struct Dialog {
     message: Option<Option<Pixmap>>,
     choices: Option<Choices>,
     result: Option<ChoiceResult>,
+    sound: Option<UiSound>,
 }
 
 impl Dialog {
@@ -43,6 +63,11 @@ impl Dialog {
         self.message.is_some() || self.choices.is_some()
     }
 
+    /// The sound the last input made, if any.
+    pub(crate) fn take_sound(&mut self) -> Option<UiSound> {
+        self.sound.take()
+    }
+
     pub(crate) fn take_result(&mut self) -> Option<ChoiceResult> {
         self.result.take()
     }
@@ -53,14 +78,18 @@ impl Dialog {
             let n = choices.items.len().max(1);
             if pressed.contains(Keys::DOWN) {
                 choices.cursor = (choices.cursor + 1) % n;
+                self.sound = Some(UiSound::Cursor);
             }
             if pressed.contains(Keys::UP) {
                 choices.cursor = (choices.cursor + n - 1) % n;
+                self.sound = Some(UiSound::Cursor);
             }
             if pressed.contains(Keys::CONFIRM) {
                 self.result = Some(ChoiceResult::Picked(choices.cursor));
+                self.sound = Some(UiSound::Confirm);
             } else if pressed.contains(Keys::CANCEL) && choices.cancel {
                 self.result = Some(ChoiceResult::Cancel);
+                self.sound = Some(UiSound::Cancel);
             }
             if self.result.is_some() {
                 self.choices = None;

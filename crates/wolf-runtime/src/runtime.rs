@@ -1,6 +1,6 @@
 use tiny_skia::{Color, IntRect, Paint, Pixmap, PixmapPaint, Rect, Transform};
 use wolf_data::{DataError, Database, Map, PageTrigger, Project, StartPos, TileSet};
-use wolf_vm::{ChoiceResult, Dbs, Host, Keys, PictureCmd, Step, Transfer, Vars, Vm};
+use wolf_vm::{Channel, ChoiceResult, Ctx, Dbs, Host, Keys, PictureCmd, SoundCmd, Step, Transfer, Vars, Vm};
 
 use crate::camera;
 use crate::charachip::CharSheet;
@@ -11,6 +11,7 @@ use crate::input::{Buttons, Dir};
 use crate::message::Dialog;
 use crate::picture::Pictures;
 use crate::player::Player;
+use crate::sound::SoundQueue;
 use crate::text::Fonts;
 use crate::tilemap::TileMap;
 
@@ -53,6 +54,7 @@ struct Stage {
     pressed: Keys,
     transfers: Vec<Transfer>,
     quit: bool,
+    sounds: SoundQueue,
 }
 
 impl Host for Stage {
@@ -85,6 +87,12 @@ impl Host for Stage {
     }
     fn quit(&mut self) {
         self.quit = true;
+    }
+    fn sound(&mut self, cmd: SoundCmd) {
+        self.sounds.push(cmd);
+    }
+    fn sound_position(&self, channel: Channel) -> i32 {
+        self.sounds.position(channel)
     }
 }
 
@@ -136,6 +144,7 @@ impl Runtime {
         let mut rt = Runtime::from_map(files, &map, tileset, opts);
         rt.vm = Vm::new(project);
         rt.project = Some(project.clone());
+        rt.vm.map_sounds(opts.start.map, &mut rt.stage);
         Ok(rt)
     }
 
@@ -157,6 +166,7 @@ impl Runtime {
             pressed: Keys::empty(),
             transfers: Vec::new(),
             quit: false,
+            sounds: SoundQueue::default(),
         };
         Runtime {
             tiles,
@@ -200,6 +210,11 @@ impl Runtime {
         self.stage.dialog.message_open()
     }
 
+    /// Sounds to start or stop, in order; the host plays them.
+    pub fn drain_sounds(&mut self) -> Vec<SoundCmd> {
+        self.stage.sounds.drain()
+    }
+
     /// An event asked to end the game.
     pub fn quit_requested(&self) -> bool {
         self.stage.quit
@@ -216,8 +231,15 @@ impl Runtime {
         let keys = keys_of(buttons);
         let mut pressed = keys - self.prev_keys;
         self.prev_keys = keys;
+        self.stage.sounds.tick();
         if self.stage.dialog.input(pressed) {
             pressed.remove(Keys::CONFIRM | Keys::CANCEL);
+        }
+        if let Some(ui) = self.stage.dialog.take_sound() {
+            let row = self.vm.vars.num(&Ctx::default(), 9_000_000 + ui.system_var());
+            if let Some(cmd) = self.vm.list_se(row) {
+                self.stage.sounds.push(cmd);
+            }
         }
         self.stage.keys = keys;
         self.stage.pressed = pressed;
@@ -313,6 +335,7 @@ impl Runtime {
                     self.tiles = TileMap::new(&map, tileset, self.stage.files.as_ref(), &mut self.stage.images);
                     self.events = events::load(&map);
                     self.map_id = t.map as u32;
+                    self.vm.map_sounds(self.map_id, &mut self.stage);
                 }
                 Err(e) => {
                     tracing::warn!(map = t.map, error = %e, "transfer failed");
@@ -389,6 +412,8 @@ mod tests {
     use wolf_data::{Map, StartPos, TileSet};
 
     use wolf_data::{Command, Condition, EventPage, MapEvent, PageTrigger};
+
+    use wolf_vm::SoundCmd;
 
     use super::{Runtime, RuntimeOptions};
     use crate::Buttons;
@@ -569,6 +594,38 @@ mod tests {
     }
 
     #[test]
+    fn event_sound_reaches_the_host() {
+        let play = cmd(140, &[0x0200_0020, 0, 0, 0, 90, 100], &["SE/a.wav"]);
+        let ev = event(0, 3, 3, vec![page(PageTrigger::Auto, vec![when(VAR0, 0)], vec![set(VAR0, 1), play])]);
+        let mut rt = runtime_with(None, vec![ev]);
+        ticks(&mut rt, 1, Buttons::empty());
+        let sounds = rt.drain_sounds();
+        assert!(matches!(sounds.as_slice(), [SoundCmd::Play(p)] if p.file == "SE/a.wav" && p.volume == 90), "{sounds:?}");
+        assert!(rt.drain_sounds().is_empty());
+    }
+
+    #[test]
+    fn choice_cursor_plays_system_se() {
+        use wolf_data::{Database, DbField, DbRow, DbType, DbValue};
+        let empty = || DbType { name: String::new(), description: String::new(), fields: vec![], rows: vec![] };
+        let se = DbType {
+            name: String::new(),
+            description: String::new(),
+            fields: vec![DbField { name: "file".into(), is_string: true }],
+            rows: vec![DbRow { name: String::new(), values: vec![DbValue::Str("SE/cursor.mp3".into())] }],
+        };
+        let commands = vec![set(VAR0, 1), cmd(102, &[0x02], &["a", "b"])];
+        let ev = event(0, 3, 3, vec![page(PageTrigger::Auto, vec![when(VAR0, 0)], commands)]);
+        let mut rt = runtime_with(None, vec![ev]);
+        rt.vm_mut().vars.dbs.system = Database { types: vec![empty(), empty(), empty(), se] };
+        ticks(&mut rt, 1, Buttons::empty());
+        assert!(rt.drain_sounds().is_empty());
+        ticks(&mut rt, 1, Buttons::DOWN);
+        let sounds = rt.drain_sounds();
+        assert!(matches!(sounds.as_slice(), [SoundCmd::Play(p)] if p.file == "SE/cursor.mp3"), "{sounds:?}");
+    }
+
+    #[test]
     fn reference_game_title_shows_pictures() {
         let Ok(root) = std::env::var("WOLF_TEST_EXTRACTED") else { return };
         let fs = wolf_vfs::GameFs::open(std::path::Path::new(&root)).expect("open game");
@@ -581,5 +638,24 @@ mod tests {
         }
         rt.render(&mut frame);
         assert!(!rt.pictures().is_empty(), "no picture shown after 600 ticks");
+    }
+
+    #[test]
+    fn reference_game_title_plays_bgm() {
+        let Ok(root) = std::env::var("WOLF_TEST_EXTRACTED") else { return };
+        let fs = wolf_vfs::GameFs::open(std::path::Path::new(&root)).expect("open game");
+        let project = wolf_data::Project::load(|p| crate::Files::read(&fs, p)).expect("project");
+        let opts = RuntimeOptions { start: project.start().expect("start"), hero: None, screen: (640, 480) };
+        let mut rt = Runtime::new(Box::new(fs), &project, &opts).expect("runtime");
+        let mut sounds = Vec::new();
+        for _ in 0..600 {
+            rt.update(Buttons::empty());
+            sounds.extend(rt.drain_sounds());
+        }
+        let bgm = sounds.iter().find_map(|s| match s {
+            SoundCmd::Play(p) if p.channel == wolf_vm::Channel::Bgm => Some(p.file.clone()),
+            _ => None,
+        });
+        assert!(bgm.is_some(), "no BGM after 600 ticks: {sounds:?}");
     }
 }

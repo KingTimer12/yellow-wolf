@@ -11,6 +11,7 @@ mod message;
 mod picture;
 mod player;
 mod runtime;
+mod sound;
 mod text;
 mod tile;
 mod tilemap;
