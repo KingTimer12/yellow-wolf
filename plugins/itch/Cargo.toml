@@ -1,0 +1,19 @@
+[package]
+name = "itch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+quick-xml.workspace = true
+scraper.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+form_urlencoded.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wit-bindgen.workspace = true

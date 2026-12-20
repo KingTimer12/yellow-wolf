@@ -1,0 +1,4 @@
+id = "itch"
+name = "itch.io (free Wolf RPG Editor games)"
+version = "0.1.0"
+allowed_hosts = ["itch.io", "*.itch.io", "*.r2.cloudflarestorage.com"]
