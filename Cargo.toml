@@ -23,12 +23,15 @@ winit = "0.30"
 pixels = "0.17"
 fontdue = "0.9"
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs"] }
+kira = { version = "0.12", default-features = false, features = ["cpal", "mp3", "ogg", "vorbis", "wav", "pcm", "adpcm"] }
+hound = "3"
 image = { version = "0.25", default-features = false, features = ["png", "bmp", "jpeg"] }
 wolf-runtime = { path = "crates/wolf-runtime" }
 wolf-data = { path = "crates/wolf-data" }
 wolf-archive = { path = "crates/wolf-archive" }
 wolf-vfs = { path = "crates/wolf-vfs" }
 wolf-vm = { path = "crates/wolf-vm" }
+wolf-audio = { path = "crates/wolf-audio" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

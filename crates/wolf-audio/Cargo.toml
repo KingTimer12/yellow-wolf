@@ -5,6 +5,13 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+kira.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+wolf-vm.workspace = true
+
+[dev-dependencies]
+hound.workspace = true
 
 [lints]
 workspace = true
