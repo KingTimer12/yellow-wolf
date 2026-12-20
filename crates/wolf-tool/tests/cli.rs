@@ -51,3 +51,30 @@ fn info_on_non_game_fails() {
     let out = tool().arg("info").arg(dir.path()).output().unwrap();
     assert!(!out.status.success());
 }
+
+#[test]
+fn render_on_non_game_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = tool().args(["render", "--map", "1", "--out"]).arg(dir.path().join("m.png")).arg(dir.path()).output().unwrap();
+    assert!(!out.status.success());
+}
+
+#[test]
+fn render_writes_map_png() {
+    let Some(game) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let png = dir.path().join("map.png");
+    let out = tool().args(["render", "--map", "1", "--out"]).arg(&png).arg(game).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let bytes = std::fs::read(&png).unwrap();
+    assert!(bytes.starts_with(b"\x89PNG"));
+}
+
+#[test]
+fn render_rejects_unknown_map() {
+    let Some(game) = std::env::var_os("WOLF_TEST_EXTRACTED") else { return };
+    let dir = tempfile::tempdir().unwrap();
+    let out = tool().args(["render", "--map", "9999", "--out"]).arg(dir.path().join("m.png")).arg(game).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("map 9999"));
+}

@@ -8,6 +8,7 @@ license.workspace = true
 wolf-archive.workspace = true
 wolf-data.workspace = true
 wolf-vfs.workspace = true
+wolf-runtime.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 tracing-subscriber.workspace = true

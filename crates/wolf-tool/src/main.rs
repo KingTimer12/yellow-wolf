@@ -31,6 +31,33 @@ enum Command {
     },
     /// Show a game's archives (crypt versions) and, for an extracted game, its project data.
     Info { game_dir: PathBuf },
+    /// Draw a whole map of an extracted game to a PNG file.
+    Render {
+        game_dir: PathBuf,
+        /// Map id (row of the system database's map table).
+        #[arg(long)]
+        map: u32,
+        #[arg(long)]
+        out: PathBuf,
+    },
+}
+
+fn render_map(game_dir: &Path, id: u32, out: &Path) -> Result<()> {
+    use wolf_runtime::Files;
+    let fs = wolf_vfs::GameFs::open(game_dir).with_context(|| format!("opening {}", game_dir.display()))?;
+    let project = wolf_data::Project::load(|path| Files::read(&fs, path)).context("loading project data")?;
+    let file = project.map_file(id).with_context(|| format!("map {id} is not set"))?;
+    let bytes = Files::read(&fs, file).with_context(|| format!("map {id}: {file} not found"))?;
+    let map = wolf_data::Map::from_bytes(&bytes).with_context(|| format!("map {id}: parsing {file}"))?;
+    let tileset = project
+        .tilesets
+        .get(map.tileset_id as usize)
+        .with_context(|| format!("map {id}: tileset {} missing", map.tileset_id))?;
+    let tiles = wolf_runtime::TileMap::new(&map, tileset, &fs, &mut wolf_runtime::Images::default());
+    let img = tiles.render_all().with_context(|| format!("map {id} is empty"))?;
+    img.save_png(out).with_context(|| format!("writing {}", out.display()))?;
+    println!("map {id} ({file}): {}x{} tiles -> {}", map.width, map.height, out.display());
+    Ok(())
 }
 
 fn key_spec(key: Option<String>) -> KeySpec {
@@ -120,6 +147,7 @@ fn main() -> Result<()> {
                 print_project(&fs)?;
             }
         }
+        Command::Render { game_dir, map, out } => render_map(&game_dir, map, &out)?,
     }
     Ok(())
 }
