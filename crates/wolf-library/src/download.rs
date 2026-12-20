@@ -1,5 +1,6 @@
 //! Installing from a URL and fetching cover images.
 
+use crate::library::COVERS;
 use crate::{Installed, Library, LibraryError, Origin};
 use std::fs;
 use std::io::{Read, Write};
@@ -125,9 +126,9 @@ impl Library {
             .limit(COVER_LIMIT)
             .read_to_vec()
             .map_err(|e| LibraryError::Http(format!("{e} for {url}")))?;
-        let rel = format!("covers/{id}.{ext}");
+        let rel = format!("{COVERS}/{id}.{ext}");
         let path = self.root().join(&rel);
-        fs::create_dir_all(self.root().join("covers"))?;
+        fs::create_dir_all(self.root().join(COVERS))?;
         fs::write(&path, bytes)?;
         Ok(rel)
     }

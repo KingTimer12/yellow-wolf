@@ -10,6 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use wolf_archive::{ArchiveError, KeySpec, extract_game};
 
 const REGISTRY: &str = "library.json";
+/// Folder of cover images inside the library root; never a game id.
+pub(crate) const COVERS: &str = "covers";
 
 /// An installed game, as stored in the registry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -189,7 +191,8 @@ impl Library {
     }
 
     fn free_id(&self, base: &str) -> String {
-        let taken = |id: &str| self.registry.games.iter().any(|g| g.id == id) || self.root.join(id).exists();
+        let taken =
+            |id: &str| id == COVERS || self.registry.games.iter().any(|g| g.id == id) || self.root.join(id).exists();
         if !taken(base) {
             return base.to_string();
         }
@@ -377,6 +380,15 @@ mod tests {
         assert_eq!(install(&mut lib, src.path(), origin("My Game")).unwrap().id, "my-game");
         assert_eq!(install(&mut lib, src.path(), origin("My Game")).unwrap().id, "my-game-2");
         assert_eq!(install(&mut lib, src.path(), origin("My Game")).unwrap().id, "my-game-3");
+    }
+
+    #[test]
+    fn covers_id_is_reserved() {
+        let src = tempfile::tempdir().unwrap();
+        fake_game(src.path());
+        let root = tempfile::tempdir().unwrap();
+        let mut lib = Library::open(root.path()).unwrap();
+        assert_eq!(install(&mut lib, src.path(), origin("Covers")).unwrap().id, "covers-2");
     }
 
     #[test]
