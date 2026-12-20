@@ -1,7 +1,8 @@
 //! UI integration tests: the real launcher view in a headless window.
 
 use gpui_kit::base::Root;
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestAppContextExt as _, TestWindowExt};
+use std::time::Duration;
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, px, size};
 use std::fs;
 use std::path::Path;
@@ -71,4 +72,31 @@ fn navigates_to_explore(cx: &mut TestAppContext) {
     })
     .expect("window");
     cx.update(|cx| assert_eq!(view.read(cx).page(), Page::Explore));
+}
+
+#[gpui_kit::test]
+async fn remove_asks_then_removes(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write_library(dir.path(), &[("a", "Game A", 1), ("b", "Game B", 2)]);
+    let (handle, _) = open(cx, dir.path());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("game-a", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(1), |window, _| window.try_find("remove").is_some()).await;
+    cx.update_window(handle, |_, window, cx| {
+        assert!(window.find("play").visible());
+        window.click("remove", cx);
+    })
+    .expect("window");
+    cx.wait_for(handle, Duration::from_secs(1), |window, _| window.try_find("dialog").is_some()).await;
+    assert!(dir.path().join("a").exists(), "removed before confirming");
+    cx.update_window(handle, |_, window, cx| window.within("dialog").click("ok", cx)).expect("window");
+    cx.wait_for(handle, Duration::from_secs(1), |window, _| window.try_find("game-a").is_none()).await;
+    assert!(!dir.path().join("a").exists());
+    cx.update_window(handle, |_, window, _| {
+        assert!(window.try_find("game-b").is_some());
+    })
+    .expect("window");
 }

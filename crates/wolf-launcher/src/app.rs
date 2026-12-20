@@ -22,6 +22,7 @@ pub enum Page {
 #[derive(Debug, Clone)]
 pub(crate) struct GameCard {
     pub game: Installed,
+    pub dir: PathBuf,
     pub cover: Option<PathBuf>,
 }
 
@@ -30,12 +31,13 @@ pub struct Launcher {
     pub(crate) root: Option<PathBuf>,
     pub(crate) games: Vec<GameCard>,
     pub(crate) load_error: Option<SharedString>,
+    pub(crate) host: Option<PathBuf>,
     page: Page,
 }
 
 impl Launcher {
     pub fn new(places: Places, _window: &mut Window, _cx: &mut Context<Self>) -> Self {
-        let mut this = Self { root: places.library_root().ok(), games: Vec::new(), load_error: None, page: Page::Library };
+        let mut this = Self { root: places.library_root().ok(), games: Vec::new(), load_error: None, host: crate::play::sibling_host(), page: Page::Library };
         this.reload();
         this
     }
@@ -55,7 +57,7 @@ impl Launcher {
                 let mut games: Vec<GameCard> = lib
                     .games()
                     .iter()
-                    .map(|g| GameCard { cover: lib.cover_path(&g.id), game: g.clone() })
+                    .map(|g| GameCard { dir: lib.game_dir(&g.id), cover: lib.cover_path(&g.id), game: g.clone() })
                     .collect();
                 games.sort_by_key(|g| std::cmp::Reverse(g.game.installed_at));
                 self.games = games;
