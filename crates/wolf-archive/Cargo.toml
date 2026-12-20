@@ -8,7 +8,7 @@ license.workspace = true
 thiserror.workspace = true
 fenriir.workspace = true
 encoding_rs.workspace = true
-log.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

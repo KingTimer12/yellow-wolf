@@ -10,7 +10,7 @@ wolf-data.workspace = true
 wolf-vfs.workspace = true
 anyhow.workspace = true
 clap.workspace = true
-env_logger.workspace = true
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

@@ -108,7 +108,7 @@ impl Extractor {
             if in_basic {
                 bytes = strip_anti_unpack_prefix(&leaf, bytes);
                 if is_encrypted_inner(&leaf, &bytes) {
-                    log::warn!("{}: encrypted inner data left as-is", rel.display());
+                    tracing::warn!("{}: encrypted inner data left as-is", rel.display());
                     self.report.encrypted_inner_files += 1;
                 }
             }
