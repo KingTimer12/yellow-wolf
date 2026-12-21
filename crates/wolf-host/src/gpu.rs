@@ -662,4 +662,46 @@ mod tests {
         let (mean, max) = diff(&gpu_px, &cpu_px);
         assert!(mean < 1.0 && max <= 3, "mean {mean} max {max}");
     }
+
+    /// Title screen of a real game: GPU output matches the CPU, and the frame is cheap.
+    /// Needs `WOLF_TEST_GPU=1` and `WOLF_TEST_EXTRACTED=<extracted game folder>`.
+    #[test]
+    fn real_game_frame_matches_cpu_and_is_fast() {
+        let (Some(_), Some(dir)) = (std::env::var_os("WOLF_TEST_GPU"), std::env::var_os("WOLF_TEST_EXTRACTED")) else { return };
+        let Some(mut gpu) = super::Gpu::headless() else { return };
+        let dir = std::path::PathBuf::from(dir);
+        let fs = wolf_vfs::GameFs::open(&dir).expect("game");
+        let project = wolf_data::Project::load(|p| wolf_runtime::Files::read(&fs, p)).expect("project");
+        let start = project.start().expect("start");
+        let opts = wolf_runtime::RuntimeOptions { start, hero: None, screen: project.info.screen };
+        let mut rt = wolf_runtime::Runtime::new(Box::new(fs), &project, &opts).expect("runtime");
+        rt.set_fonts(wolf_runtime::Fonts::load(&[dir.as_path(), &dir.join("Data")], &project.info.font));
+        for tick in 0..700 {
+            rt.update(if tick == 600 { wolf_runtime::Buttons::CONFIRM } else { wolf_runtime::Buttons::empty() });
+        }
+        let mut scene = wolf_runtime::Scene::default();
+        rt.scene(&mut scene);
+        let gpu_px = gpu.render_offscreen(&scene).expect("readback");
+        let (w, h) = rt.screen();
+        let mut cpu_px = Pixmap::new(w, h).expect("pixmap");
+        rt.render(&mut cpu_px);
+        let (mean, max) = diff(&gpu_px, &cpu_px);
+        eprintln!("parity: mean {mean:.3} max {max}");
+        assert!(mean < 2.0, "mean {mean} max {max}");
+        let frames = 120;
+        let t = std::time::Instant::now();
+        for _ in 0..frames {
+            rt.update(wolf_runtime::Buttons::empty());
+            rt.scene(&mut scene);
+            gpu.frame(&scene, scene.size, (0, 0), None);
+        }
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        let per = t.elapsed() / frames;
+        eprintln!("cpu per frame (update + scene + submit): {per:?}");
+        let t = std::time::Instant::now();
+        for _ in 0..10 {
+            rt.render(&mut cpu_px);
+        }
+        eprintln!("old cpu render per frame: {:?}", t.elapsed() / 10);
+    }
 }

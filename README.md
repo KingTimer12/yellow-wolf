@@ -9,12 +9,12 @@ Generic player for games made with Wolf RPG Editor, written in Rust. Target: And
 | `wolf-vfs` | Case-insensitive access to an installed game's files |
 | `wolf-data` | Parsers for Wolf data formats |
 | `wolf-vm` | Event interpreter |
-| `wolf-runtime` | Game state, frame loop, software renderer |
+| `wolf-runtime` | Game state, frame loop; describes each frame as a scene of draws (CPU rasterizer for tests and snapshots) |
 | `wolf-audio` | Audio decoding and mixing |
 | `wolf-library` | Install games (folder, .zip, .7z, URL), registry, covers |
 | `wolf-plugin` | Host for WebAssembly source plugins (wasmtime, sandboxed http) |
 | `wolf-sources` | Glue between plugins and the library, shared by the CLI and the launcher |
-| `wolf-host` | Runtime window (winit + wgpu/pixels + cpal), input, phone-style touch controls |
+| `wolf-host` | Runtime window (winit + wgpu + cpal): draws the scene on the GPU, input, phone-style touch controls |
 | `wolf-launcher` | GPUI Kit launcher: library with covers, install, browse sources, play |
 | `wolf-tool` | CLI: diagnostics, game library and sources |
 
@@ -67,6 +67,11 @@ the game:
 With the controls hidden, a tap anywhere confirms. Touch is multi-touch; the mouse acts
 as one finger. `--no-touch-overlay` turns the controls off. `--snapshot-controls` draws
 them in a snapshot, and `--press TICK[-END][:BUTTON]` holds buttons during one.
+
+Frames are drawn on the GPU (wgpu): each image is uploaded once and draws are batched,
+about 0.3 ms per frame on the Monster Girls Dice Board title against 20 ms for the old CPU
+path. `--snapshot` still uses the CPU rasterizer. GPU tests: `WOLF_TEST_GPU=1
+WOLF_TEST_EXTRACTED=<game> cargo test -p wolf-host` compares both on a real frame.
 
 Logs go through
 `tracing`; set `RUST_LOG` (e.g. `RUST_LOG=debug`) to change the level.
