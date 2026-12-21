@@ -2,12 +2,14 @@
 //! moves and erases tweened one tick at a time.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use tiny_skia::{BlendMode, FilterQuality, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{FilterQuality, Pixmap, PixmapPaint, Transform};
 use wolf_vm::{Anchor, PicKind, PicOp, PictureCmd};
 
 use crate::files::Files;
 use crate::images::Images;
+use crate::scene::{Blend, Draw, Region, Scene};
 use crate::text::{Fonts, TextStyle};
 
 /// Position, opacity (0..=255) and zoom (percent) of a picture.
@@ -21,7 +23,7 @@ struct Look {
 
 struct Pic {
     /// What gets drawn; `None` when the file is missing or the text is empty.
-    image: Option<Pixmap>,
+    image: Option<Region>,
     pattern: i32,
     anchor: Anchor,
     blend: u8,
@@ -45,8 +47,8 @@ impl Pictures {
             PicOp::Show => {
                 let image = match cmd.kind {
                     PicKind::File => images.get(files, &cmd.source).and_then(|img| cell(img, cmd.size, cmd.pattern)),
-                    PicKind::Text => fonts.render(&cmd.source, TextStyle::default()),
-                    PicKind::Window => images.get(files, &cmd.source).and_then(|img| nine_slice(img, cmd.size)),
+                    PicKind::Text => fonts.render(&cmd.source, TextStyle::default()).map(|p| Region::whole(Arc::new(p))),
+                    PicKind::Window => images.get(files, &cmd.source).and_then(|img| nine_slice(img, cmd.size)).map(|p| Region::whole(Arc::new(p))),
                 };
                 let now = if cmd.time > 0 { Look { opacity: 0.0, ..target } } else { target };
                 let pic = Pic {
@@ -139,9 +141,10 @@ impl Pictures {
     }
 
     /// Draws every picture onto `target`.
-    pub fn draw(&self, target: &mut Pixmap) {
+    /// Adds every picture, in ascending number order.
+    pub fn draw(&self, scene: &mut Scene) {
         for pic in self.pics.values() {
-            let Some(image) = &pic.image else { continue };
+            let Some(region) = &pic.image else { continue };
             let (w, h) = pic.size();
             let (ox, oy) = match pic.anchor {
                 Anchor::TopLeft => (0.0, 0.0),
@@ -151,18 +154,12 @@ impl Pictures {
                 Anchor::BottomRight => (w, h),
             };
             let scale = pic.now.zoom / 100.0;
-            let paint = PixmapPaint {
-                opacity: (pic.now.opacity / 255.0).clamp(0.0, 1.0),
-                blend_mode: match pic.blend {
-                    1 => BlendMode::Plus,
-                    2 => BlendMode::Difference,
-                    3 => BlendMode::Multiply,
-                    _ => BlendMode::SourceOver,
-                },
-                quality: FilterQuality::Nearest,
-            };
+            let opacity = (pic.now.opacity / 255.0).clamp(0.0, 1.0);
+            if opacity <= 0.0 || scale <= 0.0 || !scale.is_finite() {
+                continue;
+            }
             let transform = Transform::from_row(scale, 0.0, 0.0, scale, (pic.now.x - ox).round(), (pic.now.y - oy).round());
-            target.draw_pixmap(0, 0, image.as_ref(), &paint, transform, None);
+            scene.push(Draw::Image { region: region.clone(), transform, opacity, blend: Blend::from_wolf(pic.blend) });
         }
     }
 }
@@ -171,21 +168,20 @@ impl Pic {
     /// Drawn size with zoom applied; 0 x 0 without an image.
     fn size(&self) -> (f32, f32) {
         let scale = self.now.zoom / 100.0;
-        self.image.as_ref().map_or((0.0, 0.0), |img| (img.width() as f32 * scale, img.height() as f32 * scale))
+        self.image.as_ref().map_or((0.0, 0.0), |r| (r.w as f32 * scale, r.h as f32 * scale))
     }
 }
 
 /// Cell `pattern` (1-based, row-major) of `image` split into `div.0` x `div.1` cells.
-fn cell(image: &Pixmap, div: (i32, i32), pattern: i32) -> Option<Pixmap> {
+fn cell(image: &Arc<Pixmap>, div: (i32, i32), pattern: i32) -> Option<Region> {
     let cols = div.0.max(1) as u32;
     let rows = div.1.max(1) as u32;
-    if cols == 1 && rows == 1 {
-        return Some(image.clone());
-    }
     let (w, h) = (image.width() / cols, image.height() / rows);
+    if w == 0 || h == 0 {
+        return None;
+    }
     let index = (pattern - 1).max(0) as u32 % (cols * rows);
-    let rect = tiny_skia::IntRect::from_xywh(((index % cols) * w) as i32, ((index / cols) * h) as i32, w, h)?;
-    image.clone_rect(rect)
+    Some(Region { image: Arc::clone(image), x: (index % cols) * w, y: (index / cols) * h, w, h })
 }
 
 /// A window skin cut in equal thirds and stretched to `size` (its own size when not positive):
@@ -263,6 +259,14 @@ mod tests {
         }
     }
 
+    fn paint(pics: &Pictures, w: u32, h: u32) -> Pixmap {
+        let mut scene = Scene::new((w, h));
+        pics.draw(&mut scene);
+        let mut target = Pixmap::new(w, h).expect("pixmap");
+        crate::rasterize(&scene, &mut target);
+        target
+    }
+
     fn apply(pics: &mut Pictures, c: &PictureCmd) {
         pics.apply(c, &files(), &mut Images::default(), &Fonts::empty());
     }
@@ -319,8 +323,7 @@ mod tests {
     fn center_anchor_draws_around_position() {
         let mut pics = Pictures::default();
         apply(&mut pics, &PictureCmd { pos: (20, 20), anchor: Anchor::Center, ..cmd(PicOp::Show, 1, 0) });
-        let mut target = Pixmap::new(40, 40).expect("pixmap");
-        pics.draw(&mut target);
+        let target = paint(&pics, 40, 40);
         let alpha = |x, y| target.pixel(x, y).map_or(0, |p| p.alpha());
         assert_eq!((alpha(15, 15), alpha(24, 24)), (255, 255));
         assert_eq!((alpha(14, 14), alpha(25, 25)), (0, 0));
@@ -339,9 +342,24 @@ mod tests {
         let c = PictureCmd { source: "Picture/cells.png".into(), size: (4, 1), pattern: 3, ..cmd(PicOp::Show, 1, 0) };
         apply(&mut pics, &c);
         assert_eq!((pics.info(1, 2), pics.info(1, 3)), (10, 10));
-        let mut target = Pixmap::new(10, 10).expect("pixmap");
-        pics.draw(&mut target);
+        let target = paint(&pics, 10, 10);
         assert_eq!(target.pixel(0, 0).map(|p| p.red()), Some(120));
+    }
+
+    #[test]
+    fn picture_cell_is_a_region() {
+        let mut pics = Pictures::default();
+        let c = PictureCmd { source: "Picture/cells.png".into(), size: (4, 1), pattern: 3, ..cmd(PicOp::Show, 1, 0) };
+        apply(&mut pics, &c);
+        let mut scene = crate::Scene::default();
+        pics.draw(&mut scene);
+        match scene.draws.as_slice() {
+            [crate::Draw::Image { region, .. }] => {
+                assert_eq!((region.x, region.y, region.w, region.h), (20, 0, 10, 10));
+                assert_eq!(region.image.width(), 40, "the region points into the whole sheet");
+            }
+            other => panic!("expected one image draw, got {other:?}"),
+        }
     }
 
     #[test]
@@ -358,6 +376,6 @@ mod tests {
         apply(&mut pics, &PictureCmd { source: "Picture/none.png".into(), pos: (7, 0), ..cmd(PicOp::Show, 1, 0) });
         apply(&mut pics, &PictureCmd { kind: PicKind::Text, source: String::new(), ..cmd(PicOp::Show, 2, 0) });
         assert_eq!((pics.info(1, 9), pics.info(1, 0), pics.info(2, 9)), (1, 7, 1));
-        pics.draw(&mut Pixmap::new(4, 4).expect("pixmap"));
+        paint(&pics, 4, 4);
     }
 }

@@ -1,8 +1,11 @@
-use tiny_skia::{IntRect, Pixmap, PixmapPaint, Transform};
+use std::sync::Arc;
+
+use tiny_skia::Pixmap;
 use wolf_data::{Map, TileSet};
 
 use crate::files::Files;
 use crate::images::Images;
+use crate::scene::{Region, Scene, rasterize};
 use crate::tile::Tile;
 
 /// Chips per row of a tileset's base image.
@@ -18,7 +21,7 @@ const FALLBACK_TILE: u32 = 32;
 /// Quarter pieces of one autotile, `(frame * 5 + block) * 4 + quadrant`.
 struct AutoGfx {
     frames: u32,
-    quarters: Vec<Pixmap>,
+    quarters: Vec<Region>,
 }
 
 /// A map ready to draw: tiles decoded, tileset graphics cut into chips.
@@ -28,7 +31,7 @@ pub struct TileMap {
     tile: u32,
     /// Per layer, `width * height` tiles indexed `y * width + x`.
     layers: Vec<Vec<Tile>>,
-    base: Vec<Pixmap>,
+    base: Vec<Region>,
     autos: Vec<Option<AutoGfx>>,
     blocked: Vec<bool>,
 }
@@ -85,36 +88,38 @@ impl TileMap {
         self.blocked[(uy * self.width + ux) as usize]
     }
 
-    /// Draws all layers with the map's top-left corner at `origin` in `target`.
-    pub fn draw(&self, target: &mut Pixmap, origin: (i32, i32), anim_tick: u64) {
+    /// Adds the tiles on screen, all layers, with the map's top-left corner at `origin`.
+    pub fn draw(&self, scene: &mut Scene, origin: (i32, i32), anim_tick: u64) {
         for layer in 0..self.layers.len() {
-            self.draw_layer(target, origin, layer, anim_tick);
+            self.draw_layer(scene, origin, layer, anim_tick);
         }
     }
 
     /// The whole map as one image (first animation frame), `None` if it is empty.
     pub fn render_all(&self) -> Option<Pixmap> {
-        let mut img = Pixmap::new(self.width * self.tile, self.height * self.tile)?;
-        self.draw(&mut img, (0, 0), 0);
+        let size = (self.width * self.tile, self.height * self.tile);
+        let mut img = Pixmap::new(size.0, size.1)?;
+        let mut scene = Scene::new(size);
+        self.draw(&mut scene, (0, 0), 0);
+        rasterize(&scene, &mut img);
         Some(img)
     }
 
-    fn draw_layer(&self, target: &mut Pixmap, origin: (i32, i32), layer: usize, anim_tick: u64) {
+    fn draw_layer(&self, scene: &mut Scene, origin: (i32, i32), layer: usize, anim_tick: u64) {
         let t = self.tile as i32;
         let range = |o: i32, extent: u32, cells: u32| {
             let first = (-o).div_euclid(t).max(0);
             let last = (extent as i32 - o).div_euclid(t).min(cells as i32 - 1);
             first..=last
         };
-        let paint = PixmapPaint::default();
-        for y in range(origin.1, target.height(), self.height) {
-            for x in range(origin.0, target.width(), self.width) {
+        for y in range(origin.1, scene.size.1, self.height) {
+            for x in range(origin.0, scene.size.0, self.width) {
                 let (px, py) = (origin.0 + x * t, origin.1 + y * t);
                 match self.layers[layer][(y as u32 * self.width + x as u32) as usize] {
                     Tile::Empty => {}
                     Tile::Base(chip) => {
-                        if let Some(img) = self.base.get(chip as usize) {
-                            target.draw_pixmap(px, py, img.as_ref(), &paint, Transform::identity(), None);
+                        if let Some(region) = self.base.get(chip as usize) {
+                            scene.image(region.clone(), px, py);
                         }
                     }
                     Tile::Auto { slot, quarters } => {
@@ -124,7 +129,7 @@ impl TileMap {
                         for (q, block) in quarters.iter().enumerate() {
                             let i = ((frame * AUTO_BLOCKS + u32::from(*block)) * 4) as usize + q;
                             let (qx, qy) = (px + (q as i32 % 2) * half, py + (q as i32 / 2) * half);
-                            target.draw_pixmap(qx, qy, gfx.quarters[i].as_ref(), &paint, Transform::identity(), None);
+                            scene.image(gfx.quarters[i].clone(), qx, qy);
                         }
                     }
                 }
@@ -138,17 +143,17 @@ fn file_index(map: &Map, x: u32, y: u32) -> usize {
     (x * map.height + y) as usize
 }
 
-fn cut(img: &Pixmap, x: u32, y: u32, w: u32, h: u32) -> Option<Pixmap> {
-    img.clone_rect(IntRect::from_xywh(x as i32, y as i32, w, h)?)
+fn cut(img: &Arc<Pixmap>, x: u32, y: u32, w: u32, h: u32) -> Option<Region> {
+    (w > 0 && h > 0 && x + w <= img.width() && y + h <= img.height()).then(|| Region { image: Arc::clone(img), x, y, w, h })
 }
 
 /// Cuts `img` into `size` squares, row by row.
-fn cut_grid(img: &Pixmap, size: u32) -> Vec<Pixmap> {
+fn cut_grid(img: &Arc<Pixmap>, size: u32) -> Vec<Region> {
     let (cols, rows) = (img.width() / size, img.height() / size);
     (0..rows).flat_map(|r| (0..cols).map(move |c| (c, r))).filter_map(|(c, r)| cut(img, c * size, r * size, size, size)).collect()
 }
 
-fn cut_autotile(img: &Pixmap, tile: u32) -> Option<AutoGfx> {
+fn cut_autotile(img: &Arc<Pixmap>, tile: u32) -> Option<AutoGfx> {
     let half = tile / 2;
     let frames = img.width() / tile;
     if frames == 0 || half == 0 || img.height() < tile * AUTO_BLOCKS {
@@ -208,6 +213,15 @@ mod tests {
         Map { tileset_id: 0, width, height, layers: vec![layer0, empty.clone(), empty], events: vec![] }
     }
 
+    /// `tm` drawn at `origin` into a fresh `w x h` pixmap.
+    fn paint(tm: &TileMap, w: u32, h: u32, origin: (i32, i32)) -> Pixmap {
+        let mut scene = crate::Scene::new((w, h));
+        tm.draw(&mut scene, origin, 0);
+        let mut target = Pixmap::new(w, h).expect("pixmap");
+        crate::rasterize(&scene, &mut target);
+        target
+    }
+
     fn color(p: &Pixmap, x: u32, y: u32) -> [u8; 4] {
         let c = p.pixel(x, y).expect("in bounds");
         [c.red(), c.green(), c.blue(), c.alpha()]
@@ -218,8 +232,7 @@ mod tests {
         let (files, ts) = fixture(None);
         let tm = TileMap::new(&map(2, 1, vec![0, 1]), &ts, &files, &mut Images::default());
         assert_eq!(tm.tile_size(), 4);
-        let mut target = Pixmap::new(8, 4).expect("pixmap");
-        tm.draw(&mut target, (0, 0), 0);
+        let target = paint(&tm, 8, 4, (0, 0));
         assert_eq!(color(&target, 1, 1), RED);
         assert_eq!(color(&target, 5, 1), GREEN);
     }
@@ -229,8 +242,7 @@ mod tests {
         let (files, ts) = fixture(None);
         // file order (0,0) (0,1) (1,0) (1,1): chip 1 (green) lands at x=0,y=1.
         let tm = TileMap::new(&map(2, 2, vec![0, 1, 2, 4]), &ts, &files, &mut Images::default());
-        let mut target = Pixmap::new(8, 8).expect("pixmap");
-        tm.draw(&mut target, (0, 0), 0);
+        let target = paint(&tm, 8, 8, (0, 0));
         assert_eq!(color(&target, 1, 5), GREEN);
         assert_eq!(color(&target, 5, 1), RED);
     }
@@ -240,8 +252,7 @@ mod tests {
         let (files, ts) = fixture(None);
         // slot 1 → value 200000 + pattern TL=0 TR=1 BL=2 BR=4
         let tm = TileMap::new(&map(1, 1, vec![200_124]), &ts, &files, &mut Images::default());
-        let mut target = Pixmap::new(4, 4).expect("pixmap");
-        tm.draw(&mut target, (0, 0), 0);
+        let target = paint(&tm, 4, 4, (0, 0));
         assert_eq!(color(&target, 0, 0), BLOCK_COLORS[0]);
         assert_eq!(color(&target, 3, 0), BLOCK_COLORS[1]);
         assert_eq!(color(&target, 0, 3), BLOCK_COLORS[2]);
@@ -252,8 +263,7 @@ mod tests {
     fn origin_offsets_drawing() {
         let (files, ts) = fixture(None);
         let tm = TileMap::new(&map(2, 1, vec![0, 1]), &ts, &files, &mut Images::default());
-        let mut target = Pixmap::new(4, 4).expect("pixmap");
-        tm.draw(&mut target, (-4, 0), 0);
+        let target = paint(&tm, 4, 4, (-4, 0));
         assert_eq!(color(&target, 1, 1), GREEN);
     }
 
@@ -262,8 +272,7 @@ mod tests {
         let (_, ts) = fixture(None);
         let files: HashMap<String, Vec<u8>> = HashMap::new();
         let tm = TileMap::new(&map(2, 1, vec![0, 200_124]), &ts, &files, &mut Images::default());
-        let mut target = Pixmap::new(8, 4).expect("pixmap");
-        tm.draw(&mut target, (0, 0), 0);
+        let target = paint(&tm, 8, 4, (0, 0));
         assert_eq!(color(&target, 1, 1), [0, 0, 0, 0]);
     }
 

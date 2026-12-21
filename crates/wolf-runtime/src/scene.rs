@@ -65,7 +65,7 @@ pub enum Draw {
     Fill { rect: Rect, color: [u8; 4] },
 }
 
-/// A frame: what to draw, in order, over black, on a `size` screen.
+/// A frame: what to draw, in order, on a `size` screen (the runtime starts with black).
 #[derive(Debug, Clone, Default)]
 pub struct Scene {
     pub size: (u32, u32),
@@ -93,9 +93,8 @@ impl Scene {
     }
 }
 
-/// Draws `scene` into `target` on the CPU (black first, then every draw in order).
+/// Draws `scene` over what `target` holds, on the CPU, every draw in order.
 pub fn rasterize(scene: &Scene, target: &mut Pixmap) {
-    target.fill(Color::BLACK);
     for draw in &scene.draws {
         match draw {
             Draw::Image { region, transform, opacity, blend } => {
@@ -150,7 +149,7 @@ mod tests {
         let mut t = Pixmap::new(2, 1).expect("pixmap");
         rasterize(&scene, &mut t);
         assert_eq!(rgba(&t, 0, 0), [0, 0, 255, 255]);
-        assert_eq!(rgba(&t, 1, 0), [0, 0, 0, 255]);
+        assert_eq!(rgba(&t, 1, 0), [0, 0, 0, 0]);
     }
 
     #[test]
@@ -164,7 +163,7 @@ mod tests {
         for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
             assert_eq!(rgba(&t, x, y), [200, 0, 0, 255], "at {x},{y}");
         }
-        assert_eq!(rgba(&t, 2, 2), [0, 0, 0, 255]);
+        assert_eq!(rgba(&t, 2, 2), [0, 0, 0, 0]);
     }
 
     #[test]
@@ -186,6 +185,7 @@ mod tests {
         let mut scene = Scene::new((1, 1));
         scene.push(Draw::Fill { rect: Rect::from_xywh(0.0, 0.0, 1.0, 1.0).expect("rect"), color: [255, 255, 255, 128] });
         let mut t = Pixmap::new(1, 1).expect("pixmap");
+        t.fill(tiny_skia::Color::BLACK);
         rasterize(&scene, &mut t);
         let [r, ..] = rgba(&t, 0, 0);
         assert!((127..=129).contains(&r), "half white over black: {r}");
@@ -198,7 +198,7 @@ mod tests {
         scene.push(Draw::Image { region, transform: Transform::identity(), opacity: 0.0, blend: Blend::Normal });
         let mut t = Pixmap::new(1, 1).expect("pixmap");
         rasterize(&scene, &mut t);
-        assert_eq!(rgba(&t, 0, 0), [0, 0, 0, 255]);
+        assert_eq!(rgba(&t, 0, 0), [0, 0, 0, 0]);
     }
 
     #[test]

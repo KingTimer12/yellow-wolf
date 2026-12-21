@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use tiny_skia::{ColorU8, Pixmap};
 
@@ -8,15 +9,15 @@ use crate::files::{Files, normalize};
 /// that is missing or undecodable is reported once and then stays `None`.
 #[derive(Default)]
 pub struct Images {
-    cache: HashMap<String, Option<Pixmap>>,
+    cache: HashMap<String, Option<Arc<Pixmap>>>,
 }
 
 impl Images {
-    pub fn get(&mut self, files: &dyn Files, path: &str) -> Option<&Pixmap> {
+    pub fn get(&mut self, files: &dyn Files, path: &str) -> Option<&Arc<Pixmap>> {
         if path.is_empty() {
             return None;
         }
-        self.cache.entry(normalize(path)).or_insert_with(|| load(files, path)).as_ref()
+        self.cache.entry(normalize(path)).or_insert_with(|| load(files, path).map(Arc::new)).as_ref()
     }
 }
 

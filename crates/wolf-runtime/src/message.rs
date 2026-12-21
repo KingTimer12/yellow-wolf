@@ -1,9 +1,12 @@
 //! The message window and the choice list events open, drawn as dark
 //! translucent boxes (the game's window skin is not used yet).
 
-use tiny_skia::{Paint, Pixmap, PixmapPaint, Rect, Transform};
+use std::sync::Arc;
+
+use tiny_skia::{Pixmap, Rect};
 use wolf_vm::{ChoiceResult, Keys};
 
+use crate::scene::{Draw, Region, Scene};
 use crate::text::{Fonts, TextStyle};
 
 const PAD: f32 = 12.0;
@@ -28,7 +31,7 @@ impl UiSound {
 }
 
 struct Choices {
-    items: Vec<Option<Pixmap>>,
+    items: Vec<Option<Arc<Pixmap>>>,
     cursor: usize,
     cancel: bool,
 }
@@ -37,7 +40,7 @@ struct Choices {
 #[derive(Default)]
 pub(crate) struct Dialog {
     /// `Some` while a message is open; the inner value is the drawn text.
-    message: Option<Option<Pixmap>>,
+    message: Option<Option<Arc<Pixmap>>>,
     choices: Option<Choices>,
     result: Option<ChoiceResult>,
     sound: Option<UiSound>,
@@ -45,11 +48,11 @@ pub(crate) struct Dialog {
 
 impl Dialog {
     pub(crate) fn open_message(&mut self, text: &str, fonts: &Fonts) {
-        self.message = Some(fonts.render(text, TextStyle::default()));
+        self.message = Some(fonts.render(text, TextStyle::default()).map(Arc::new));
     }
 
     pub(crate) fn open_choices(&mut self, items: &[String], cancel: bool, fonts: &Fonts) {
-        let items = items.iter().map(|t| fonts.render(t, TextStyle::default())).collect();
+        let items = items.iter().map(|t| fonts.render(t, TextStyle::default()).map(Arc::new)).collect();
         self.choices = Some(Choices { items, cursor: 0, cancel });
         self.result = None;
     }
@@ -104,8 +107,8 @@ impl Dialog {
         false
     }
 
-    pub(crate) fn draw(&self, target: &mut Pixmap) {
-        let (w, h) = (target.width() as f32, target.height() as f32);
+    pub(crate) fn draw(&self, target: &mut Scene) {
+        let (w, h) = (target.size.0 as f32, target.size.1 as f32);
         if let Some(text) = &self.message {
             let box_h = (h / 4.0).max(PAD * 4.0);
             let top = h - box_h - PAD;
@@ -131,24 +134,22 @@ impl Dialog {
     }
 }
 
-fn fill(target: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, rgba: [u8; 4]) {
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(rgba[0], rgba[1], rgba[2], rgba[3]);
+fn fill(target: &mut Scene, x: f32, y: f32, w: f32, h: f32, color: [u8; 4]) {
     if let Some(rect) = Rect::from_xywh(x, y, w, h) {
-        target.fill_rect(rect, &paint, Transform::identity(), None);
+        target.push(Draw::Fill { rect, color });
     }
 }
 
-fn panel(target: &mut Pixmap, x: f32, y: f32, w: f32, h: f32) {
+fn panel(target: &mut Scene, x: f32, y: f32, w: f32, h: f32) {
     fill(target, x, y, w, h, [16, 16, 32, 200]);
 }
 
-fn highlight(target: &mut Pixmap, x: f32, y: f32, w: f32, h: f32) {
+fn highlight(target: &mut Scene, x: f32, y: f32, w: f32, h: f32) {
     fill(target, x, y, w, h, [255, 255, 255, 48]);
 }
 
-fn blit(target: &mut Pixmap, image: &Pixmap, x: f32, y: f32) {
-    target.draw_pixmap(x as i32, y as i32, image.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+fn blit(target: &mut Scene, image: &Arc<Pixmap>, x: f32, y: f32) {
+    target.image(Region::whole(Arc::clone(image)), x as i32, y as i32);
 }
 
 #[cfg(test)]

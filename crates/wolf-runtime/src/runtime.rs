@@ -1,4 +1,6 @@
-use tiny_skia::{Color, IntRect, Paint, Pixmap, PixmapPaint, Rect, Transform};
+use std::sync::Arc;
+
+use tiny_skia::{Color, Pixmap, Rect};
 use wolf_data::{DataError, Database, Map, PageTrigger, Project, StartPos, TileSet};
 use wolf_vm::{Channel, ChoiceResult, Ctx, Dbs, Host, Keys, PictureCmd, SoundCmd, Step, Transfer, Vars, Vm};
 
@@ -11,6 +13,7 @@ use crate::input::{Buttons, Dir};
 use crate::message::Dialog;
 use crate::picture::Pictures;
 use crate::player::Player;
+use crate::scene::{Draw, Region, Scene, rasterize};
 use crate::sound::SoundQueue;
 use crate::text::Fonts;
 use crate::tilemap::TileMap;
@@ -39,7 +42,7 @@ pub struct RuntimeOptions {
 
 /// Hero frames cut from its sheet, `dir * 3 + column`.
 struct HeroGfx {
-    frames: Vec<Pixmap>,
+    frames: Vec<Region>,
 }
 
 /// What events reach through the VM: files, pictures, windows and requests the
@@ -347,13 +350,23 @@ impl Runtime {
     }
 
     /// Draws the current frame into `target` (expected at [`Runtime::screen`] size).
+    /// Draws the frame on the CPU; the host draws [`Runtime::scene`] on the GPU instead.
     pub fn render(&mut self, target: &mut Pixmap) {
+        let mut scene = Scene::default();
+        self.scene(&mut scene);
         target.fill(Color::BLACK);
+        rasterize(&scene, target);
+    }
+
+    /// Describes the frame: map, events, hero, pictures and windows, back to front.
+    pub fn scene(&mut self, target: &mut Scene) {
+        target.clear();
+        target.size = self.screen;
         let tile = self.tiles.tile_size() as i32;
         let (hx, hy) = self.player.pixel_pos();
         let (mw, mh) = self.tiles.size();
         let map_px = (mw * tile as u32, mh * tile as u32);
-        let screen = (target.width(), target.height());
+        let screen = self.screen;
         let origin = camera::origin((hx + tile / 2, hy + tile / 2), map_px, screen);
         self.tiles.draw(target, origin, self.tick);
         self.draw_events(target, origin, tile);
@@ -361,16 +374,14 @@ impl Runtime {
         match &self.hero {
             Some(gfx) => {
                 let img = &gfx.frames[self.player.dir() as usize * 3 + self.player.frame() as usize];
-                let (fw, fh) = (img.width() as i32, img.height() as i32);
+                let (fw, fh) = (img.w as i32, img.h as i32);
                 let (x, y) = (sx + tile / 2 - fw / 2, sy + tile - fh);
-                target.draw_pixmap(x, y, img.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+                target.image(img.clone(), x, y);
             }
             None => {
-                let mut paint = Paint::default();
-                paint.set_color_rgba8(255, 64, 64, 255);
                 let inset = tile as f32 / 4.0;
-                if let Some(r) = Rect::from_xywh(sx as f32 + inset, sy as f32 + inset, inset * 2.0, inset * 2.0) {
-                    target.fill_rect(r, &paint, Transform::identity(), None);
+                if let Some(rect) = Rect::from_xywh(sx as f32 + inset, sy as f32 + inset, inset * 2.0, inset * 2.0) {
+                    target.push(Draw::Fill { rect, color: [255, 64, 64, 255] });
                 }
             }
         }
@@ -379,27 +390,30 @@ impl Runtime {
     }
 
     /// Event graphics, cut from their character sheets like the hero's.
-    fn draw_events(&mut self, target: &mut Pixmap, origin: (i32, i32), tile: i32) {
+    fn draw_events(&mut self, target: &mut Scene, origin: (i32, i32), tile: i32) {
         for ev in &self.events {
             let Some(page) = ev.page().filter(|p| !p.graphic.is_empty()) else { continue };
             let Some(sheet) = self.stage.images.get(self.stage.files.as_ref(), &page.graphic) else { continue };
             let (fx, fy, fw, fh) = CharSheet::new(sheet.width(), sheet.height()).frame_rect(page.dir, page.frame);
-            let Some(frame) = IntRect::from_xywh(fx as i32, fy as i32, fw, fh).and_then(|r| sheet.clone_rect(r)) else {
+            if fw == 0 || fh == 0 || fx + fw > sheet.width() || fy + fh > sheet.height() {
                 continue;
-            };
+            }
+            let frame = Region { image: Arc::clone(sheet), x: fx, y: fy, w: fw, h: fh };
             let x = origin.0 + ev.x * tile + tile / 2 - fw as i32 / 2;
             let y = origin.1 + ev.y * tile + tile - fh as i32;
-            target.draw_pixmap(x, y, frame.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
+            target.image(frame, x, y);
         }
     }
 }
 
-fn cut_hero(sheet: &Pixmap) -> Option<HeroGfx> {
+fn cut_hero(sheet: &Arc<Pixmap>) -> Option<HeroGfx> {
     let layout = CharSheet::new(sheet.width(), sheet.height());
     let frames = [Dir::Down, Dir::Left, Dir::Right, Dir::Up]
         .into_iter()
         .flat_map(|d| (0..3).map(move |f| layout.frame_rect(d, f)))
-        .map(|(x, y, w, h)| sheet.clone_rect(IntRect::from_xywh(x as i32, y as i32, w, h)?))
+        .map(|(x, y, w, h)| {
+            (w > 0 && h > 0 && x + w <= sheet.width() && y + h <= sheet.height()).then(|| Region { image: Arc::clone(sheet), x, y, w, h })
+        })
         .collect::<Option<Vec<_>>>()?;
     Some(HeroGfx { frames })
 }
@@ -457,6 +471,24 @@ mod tests {
         let px = |x, y| frame.pixel(x, y).map(|c| [c.red(), c.green(), c.blue()]);
         assert_eq!(px(32, 32), Some([255, 255, 0]));
         assert_eq!(px(2, 2), Some([0, 0, 255]));
+    }
+
+    #[test]
+    fn scene_shares_tileset_image() {
+        let mut rt = runtime(Some("hero.png"));
+        let mut scene = crate::Scene::default();
+        rt.scene(&mut scene);
+        assert_eq!(scene.size, (64, 64));
+        let images: Vec<_> = scene
+            .draws
+            .iter()
+            .filter_map(|d| match d {
+                crate::Draw::Image { region, .. } if region.w == 32 && region.image.width() == 256 => Some(region.image.clone()),
+                _ => None,
+            })
+            .collect();
+        assert!(images.len() >= 4, "tiles on screen: {}", images.len());
+        assert!(images.iter().all(|i| std::sync::Arc::ptr_eq(i, &images[0])), "tiles copy their image");
     }
 
     #[test]
