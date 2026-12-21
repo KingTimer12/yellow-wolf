@@ -4,6 +4,7 @@ mod app;
 mod audio;
 mod keymap;
 mod controls;
+mod gpu;
 
 use std::path::PathBuf;
 

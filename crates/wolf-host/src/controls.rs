@@ -116,11 +116,13 @@ pub struct Controls {
     layout: Layout,
     visible: bool,
     pointers: HashMap<u64, Grip>,
+    /// The state last drawn, to redraw only on change.
+    drawn: Option<(bool, Vec<(u64, Grip)>)>,
 }
 
 impl Controls {
     pub fn new(layout: Layout) -> Controls {
-        Controls { layout, visible: true, pointers: HashMap::new() }
+        Controls { layout, visible: true, pointers: HashMap::new(), drawn: None }
     }
 
     pub fn layout(&self) -> &Layout {
@@ -171,6 +173,16 @@ impl Controls {
         if self.pointers.remove(&id) == Some(Grip::Round(Role::Eye)) {
             self.visible = !self.visible;
         }
+    }
+
+    /// Whether the controls look different since the last call (true the first time).
+    pub fn take_changed(&mut self) -> bool {
+        let mut grips: Vec<(u64, Grip)> = self.pointers.iter().map(|(&id, &g)| (id, g)).collect();
+        grips.sort_by_key(|(id, _)| *id);
+        let now = Some((self.visible, grips));
+        let changed = self.drawn != now;
+        self.drawn = now;
+        changed
     }
 
     /// Lifts every finger, e.g. when the window loses focus.
@@ -518,6 +530,17 @@ mod tests {
         assert_eq!(c.buttons(), Buttons::empty());
         c.up(1);
         assert!(!c.fast());
+    }
+
+    #[test]
+    fn controls_report_changes_once() {
+        let mut c = hd();
+        assert!(c.take_changed());
+        assert!(!c.take_changed());
+        let (x, y) = at(&c, -64.0, -104.0);
+        c.down(1, x, y);
+        assert!(c.take_changed());
+        assert!(!c.take_changed());
     }
 
     #[test]

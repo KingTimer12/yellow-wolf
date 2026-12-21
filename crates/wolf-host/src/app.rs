@@ -1,20 +1,20 @@
-//! The window: winit events in, fixed 60 Hz ticks, frames out through `pixels`.
+//! The window: winit events in, fixed 60 Hz ticks, frames out through the GPU (see `gpu`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use pixels::{Pixels, ScalingMode, SurfaceTexture};
-use tiny_skia::{Color, Pixmap, PixmapPaint, Transform};
+use tiny_skia::Pixmap;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, MouseButton, TouchPhase, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
-use wolf_runtime::{Buttons, Runtime};
+use wolf_runtime::{Buttons, Runtime, Scene};
 
 use crate::audio::Audio;
 use crate::controls::Controls;
+use crate::gpu::{Gpu, letterbox, window_to_canvas};
 use crate::keymap::buttons_for;
 
 const TICK: Duration = Duration::from_nanos(1_000_000_000 / 60);
@@ -39,7 +39,7 @@ fn ticks_for(pending: Duration, fast: bool) -> (u32, Duration) {
 
 struct Gfx {
     window: Arc<Window>,
-    pixels: Pixels<'static>,
+    gpu: Gpu,
 }
 
 pub struct App {
@@ -47,8 +47,9 @@ pub struct App {
     runtime: Runtime,
     audio: Audio,
     controls: Controls,
-    game: Pixmap,
-    canvas: Pixmap,
+    scene: Scene,
+    /// The controls layer, redrawn only when the controls change.
+    overlay: Pixmap,
     gfx: Option<Gfx>,
     keys: Buttons,
     cursor: PhysicalPosition<f64>,
@@ -61,15 +62,15 @@ impl App {
     pub fn new(title: String, runtime: Runtime, controls: Controls, audio: Audio) -> anyhow::Result<App> {
         let (gw, gh) = runtime.screen();
         let (cw, ch) = controls.layout().canvas_size();
-        let game = Pixmap::new(gw, gh).ok_or_else(|| anyhow::anyhow!("bad game size {gw}x{gh}"))?;
-        let canvas = Pixmap::new(cw, ch).ok_or_else(|| anyhow::anyhow!("bad canvas size {cw}x{ch}"))?;
+        anyhow::ensure!(gw > 0 && gh > 0, "bad game size {gw}x{gh}");
+        let overlay = Pixmap::new(cw, ch).ok_or_else(|| anyhow::anyhow!("bad canvas size {cw}x{ch}"))?;
         Ok(App {
             title,
             runtime,
             audio,
             controls,
-            game,
-            canvas,
+            scene: Scene::default(),
+            overlay,
             gfx: None,
             keys: Buttons::empty(),
             cursor: PhysicalPosition::new(0.0, 0.0),
@@ -87,10 +88,9 @@ impl App {
     /// so a joystick finger past the edge still points that way.
     fn canvas_pos(&self, pos: PhysicalPosition<f64>) -> Option<(f32, f32)> {
         let gfx = self.gfx.as_ref()?;
-        Some(match gfx.pixels.window_pos_to_pixel((pos.x as f32, pos.y as f32)) {
-            Ok((x, y)) => (x as f32, y as f32),
-            Err((x, y)) => (x as f32, y as f32),
-        })
+        let size = gfx.window.inner_size();
+        let canvas = self.controls.layout().canvas_size();
+        Some(window_to_canvas(&letterbox(canvas, (size.width, size.height)), canvas, (pos.x as f32, pos.y as f32)))
     }
 
     fn pointer_down(&mut self, id: u64, pos: PhysicalPosition<f64>) {
@@ -118,12 +118,9 @@ impl App {
             .with_inner_size(LogicalSize::new(w, h))
             .with_min_inner_size(LogicalSize::new(w / 3.0, h / 3.0));
         let window = Arc::new(event_loop.create_window(attrs)?);
-        let size = window.inner_size();
-        let surface = SurfaceTexture::new(size.width.max(1), size.height.max(1), Arc::clone(&window));
-        let mut pixels = Pixels::new(cw, ch, surface)?;
-        pixels.set_scaling_mode(ScalingMode::Fill);
+        let gpu = Gpu::new(Arc::clone(&window))?;
         window.request_redraw();
-        self.gfx = Some(Gfx { window, pixels });
+        self.gfx = Some(Gfx { window, gpu });
         self.last = Instant::now();
         Ok(())
     }
@@ -139,15 +136,15 @@ impl App {
             self.runtime.update(buttons);
         }
         self.audio.play(&mut self.runtime);
-        self.runtime.render(&mut self.game);
-        self.canvas.fill(Color::BLACK);
-        let (gx, gy) = self.controls.layout().game_origin();
-        self.canvas.draw_pixmap(gx as i32, gy as i32, self.game.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
-        self.controls.draw(&mut self.canvas);
+        self.runtime.scene(&mut self.scene);
+        let changed = self.controls.take_changed();
+        if changed {
+            self.overlay.fill(tiny_skia::Color::TRANSPARENT);
+            self.controls.draw(&mut self.overlay);
+        }
         let Some(gfx) = &mut self.gfx else { return Ok(()) };
-        // The canvas is opaque, so its premultiplied pixels are plain RGBA.
-        gfx.pixels.frame_mut().copy_from_slice(self.canvas.data());
-        gfx.pixels.render()?;
+        let layout = self.controls.layout();
+        gfx.gpu.frame(&self.scene, layout.canvas_size(), layout.game_origin(), changed.then_some(&self.overlay));
         gfx.window.request_redraw();
         Ok(())
     }
@@ -167,12 +164,8 @@ impl ApplicationHandler for App {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
-                if size.width > 0
-                    && size.height > 0
-                    && let Some(gfx) = &mut self.gfx
-                    && let Err(e) = gfx.pixels.resize_surface(size.width, size.height)
-                {
-                    tracing::warn!("resize failed: {e}");
+                if let Some(gfx) = &mut self.gfx {
+                    gfx.gpu.resize(size.width, size.height);
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
